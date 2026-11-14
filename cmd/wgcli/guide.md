@@ -52,6 +52,7 @@ Global flags, accepted by every command; each falls back to its environment vari
 | `-cert`, `-cert-key` | `WGCLI_CERT`, `WGCLI_CERT_KEY` | PEM client certificate and key, for servers requiring one |
 | `-root` | `WGCLI_ROOT` | Local working directory, which must exist: every local path a command takes (uploads, `-f`, `-attach`, downloads, `-o`) stays within it. Relative paths are relative to it, not to the current directory; an absolute path under it works too; a path leading outside it fails. Excludes `-no-root` |
 | `-no-root` | `WGCLI_NO_ROOT` | Read and write files anywhere, opting out of the `-root` requirement; relative paths are relative to the current directory |
+| `-audit-log` | `WGCLI_AUDIT_LOG` | Append one JSON line per transferred file (download, upload, `clip ask-file`) to this file: `{time,direction,url,remote,local,bytes,sha256,verified,transform,backend,paramCrypt,chunkSize,frameSize}`. Set it once in the environment for a running trail. Within `-root`; the file and its parents are created |
 
 - **A working directory is required for local files.** Reading or writing one (the local paths of
   `download` and `upload`, `-f`/`-attach` of the `clip` commands, `-o` of `clip get-attachment`)
@@ -180,7 +181,8 @@ stored path; `settings` as for `download`); several: as for `download`, entries 
 **Transfer summary** (several paths or `-r`): text output reports each file as it happens, then a
 line with the totals. Transfers continue past failures; the exit status is 1 if any file failed.
 `skipped` entries are `{"path","reason"}`, `failed` entries `{"path","error"}`; the summary also
-carries the `settings` object.
+carries the `settings` object. A skipped file (one unchanged locally, or already on the server) is a
+normal result, not an error: only `failed` entries set a non-zero exit status.
 
 ### wgcli mkdir [flags] <dir>
 Creates one directory in the upload directory; its parent must exist, at most 4 levels deep.

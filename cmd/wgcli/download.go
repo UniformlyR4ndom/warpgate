@@ -260,6 +260,7 @@ func downloadWS(g *globalFlags, o xferOpts, remotePath string, f io.Writer) (siz
 }
 
 func printDownloadResult(g *globalFlags, r fileResult, s xferSettings, elapsed time.Duration) {
+	g.writeAudit("download", r, s)
 	throughput := float64(r.Bytes) / 1e6 / elapsed.Seconds()
 	g.report(map[string]any{"path": r.Path, "out": r.Out, "bytes": r.Bytes, "sha256": r.SHA256, "verified": r.Verified, "transform": s.Transform, "settings": s, "seconds": elapsed.Seconds()},
 		"downloaded %d bytes to %s in %s (%.2f MB/s), %s", r.Bytes, r.Out, elapsed.Round(time.Millisecond), throughput, hashNote(r))

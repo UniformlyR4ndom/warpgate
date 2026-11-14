@@ -86,6 +86,7 @@ func newXferSettings(g *globalFlags, o xferOpts) xferSettings {
 type xferSummary struct {
 	g           *globalFlags
 	start       time.Time
+	direction   string // "download" or "upload", for the audit log
 	Transferred []fileResult `json:"transferred"`
 	Skipped     []xferNote   `json:"skipped"`
 	Failed      []xferNote   `json:"failed"`
@@ -95,14 +96,15 @@ type xferSummary struct {
 	Seconds     float64      `json:"seconds"`
 }
 
-func newSummary(g *globalFlags, o xferOpts) *xferSummary {
-	return &xferSummary{g: g, start: time.Now(), Transform: o.transformName, Settings: newXferSettings(g, o),
+func newSummary(g *globalFlags, o xferOpts, direction string) *xferSummary {
+	return &xferSummary{g: g, start: time.Now(), direction: direction, Transform: o.transformName, Settings: newXferSettings(g, o),
 		Transferred: []fileResult{}, Skipped: []xferNote{}, Failed: []xferNote{}}
 }
 
 func (s *xferSummary) done(label string, r fileResult) {
 	s.Transferred = append(s.Transferred, r)
 	s.Bytes += r.Bytes
+	s.g.writeAudit(s.direction, r, s.Settings)
 	if !s.g.json {
 		p := r.Path
 		if dest := cmp.Or(r.Name, r.Out); dest != "" {
@@ -194,7 +196,7 @@ func dropLocalCollisions(sum *xferSummary, items []dlItem) []dlItem {
 // directories need recursive. With parents, each file keeps its full remote
 // directory path under outDir instead.
 func downloadMany(g *globalFlags, o xferOpts, args []string, outDir string, recursive, force, parents bool) error {
-	sum := newSummary(g, o)
+	sum := newSummary(g, o, "download")
 	var dirs []string
 	var items []dlItem
 
@@ -337,7 +339,7 @@ func uploadMany(g *globalFlags, o xferOpts, args []string, remoteDir string, rec
 		return errors.New("the server keeps the upload directory flat: no -dir")
 	}
 
-	sum := newSummary(g, o)
+	sum := newSummary(g, o, "upload")
 	var dirs []string // remote directories, parents first
 	var items []ulItem
 	for _, arg := range args {

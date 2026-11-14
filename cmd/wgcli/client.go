@@ -38,6 +38,7 @@ type globalFlags struct {
 	host       string
 	root       string
 	noRoot     bool
+	auditLog   string
 	local      *localFS
 	token      *connecttoken.Token
 	tlsConfig  *tls.Config
@@ -73,6 +74,7 @@ var globalEnv = map[string]string{
 	"host":        "WGCLI_HOST",
 	"root":        "WGCLI_ROOT",
 	"no-root":     "WGCLI_NO_ROOT",
+	"audit-log":   "WGCLI_AUDIT_LOG",
 }
 
 // transferEnv maps transfer flags to the environment variables that set
@@ -105,6 +107,7 @@ func addGlobalFlags(fs *flag.FlagSet) *globalFlags {
 	fs.StringVar(&g.host, "host", "", "host or host:port replacing the connect token's (env WGCLI_HOST)")
 	fs.StringVar(&g.root, "root", "", "local working directory; every file wgcli reads or writes stays within it, required for local file access (env WGCLI_ROOT)")
 	fs.BoolVar(&g.noRoot, "no-root", false, "read and write files anywhere, opting out of the -root requirement (env WGCLI_NO_ROOT)")
+	fs.StringVar(&g.auditLog, "audit-log", "", "append one JSON line per transferred file (download/upload) to this file, for an audit trail; within -root (env WGCLI_AUDIT_LOG)")
 	return g
 }
 

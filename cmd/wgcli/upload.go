@@ -286,6 +286,7 @@ func uploadWS(g *globalFlags, o xferOpts, localPath, dir, name string) (uploadRe
 }
 
 func printUploadResult(g *globalFlags, r fileResult, s xferSettings, elapsed time.Duration) {
+	g.writeAudit("upload", r, s)
 	g.report(map[string]any{"path": r.Path, "name": r.Name, "bytes": r.Bytes, "sha256": r.SHA256, "verified": r.Verified, "transform": s.Transform, "settings": s, "seconds": elapsed.Seconds()},
 		"uploaded %s as %q (%d bytes) in %s, %s", r.Path, r.Name, r.Bytes, elapsed.Round(time.Millisecond), hashNote(r))
 }

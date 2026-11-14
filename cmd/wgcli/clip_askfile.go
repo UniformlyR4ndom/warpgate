@@ -82,6 +82,7 @@ func runClipAskFile(args []string) error {
 	if err := g.local.MkdirAll(*out, 0o755); err != nil {
 		return err
 	}
+	settings := newXferSettings(g, o)
 	results := make([]fileResult, 0, len(found))
 	for _, e := range found {
 		remote := path.Join(*dir, e.Name)
@@ -89,11 +90,12 @@ func runClipAskFile(args []string) error {
 		if err != nil {
 			return fmt.Errorf("downloading %s: %w", remote, err)
 		}
+		g.writeAudit("download", r, settings)
 		results = append(results, r)
 	}
 
 	if g.json {
-		printJSON(askFileOut{ID: noteID, TS: ts, Settings: newXferSettings(g, o), Files: results})
+		printJSON(askFileOut{ID: noteID, TS: ts, Settings: settings, Files: results})
 		return nil
 	}
 	for _, r := range results {
