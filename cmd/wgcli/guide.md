@@ -156,9 +156,11 @@ With several paths or `-r`, files that are identical locally are skipped (`-forc
 anyway), and names this system can't store fail. `-chunk-size` (default 4 MiB) is the plaintext
 size per request; `-backend http|ws`; `-frame-size` (0 = server maximum). Transform flags:
 `-transform`, `-key`, `-iv`, `-password`.
-JSON, one file: `{"path","out","bytes","sha256","verified","transform","seconds"}` (`verified`: the server's
+JSON, one file: `{"path","out","bytes","sha256","verified","transform","settings","seconds"}` (`verified`: the server's
 hash matched); several (see "Transfer summary"):
-`{"transferred":[{"path","out","bytes","sha256","verified"}],"skipped","failed","bytes","transform","seconds"}`.
+`{"transferred":[{"path","out","bytes","sha256","verified"}],"skipped","failed","bytes","transform","settings","seconds"}`.
+`settings` records how the transfer ran, so the result stands alone as audit evidence:
+`{"transform","backend","paramCrypt","chunkSize","frameSize"}` (`frameSize` only for the `ws` backend).
 
 ### wgcli upload [flags] <local>...
 Uploads into the upload directory, or into its subdirectory `-dir`; each path lands there
@@ -172,12 +174,13 @@ is replaced without warning**, except that with several paths or `-r` identical 
 (`-force`: upload anyway). The server's SHA-256 of each stored file is compared with the local
 one. `-chunk-size` splits each file into sequential requests (HTTP only; default: one request);
 `-backend http|ws`; `-frame-size` (0 = 1 MiB, or the server ceiling if lower). Transform flags: `-transform`, `-key`, `-iv`,
-`-filename`. JSON, one file: `{"path","name","bytes","sha256","verified","transform","seconds"}` (`name`:
-stored path); several: as for `download`, entries `{"path","name","bytes","sha256","verified"}`.
+`-filename`. JSON, one file: `{"path","name","bytes","sha256","verified","transform","settings","seconds"}` (`name`:
+stored path; `settings` as for `download`); several: as for `download`, entries `{"path","name","bytes","sha256","verified"}`.
 
 **Transfer summary** (several paths or `-r`): text output reports each file as it happens, then a
 line with the totals. Transfers continue past failures; the exit status is 1 if any file failed.
-`skipped` entries are `{"path","reason"}`, `failed` entries `{"path","error"}`.
+`skipped` entries are `{"path","reason"}`, `failed` entries `{"path","error"}`; the summary also
+carries the `settings` object.
 
 ### wgcli mkdir [flags] <dir>
 Creates one directory in the upload directory; its parent must exist, at most 4 levels deep.
@@ -240,8 +243,8 @@ and `-no-verify` work as for `download`.
 `clip ask-file -since <ts> -o <dir>` that resumes the wait and download without re-posting. `-since
 <unix-time>` is that resume mode — it skips posting and waits for uploads modified from then. A
 stderr line reports progress; don't take it for the result.
-JSON: `{"id","ts","files":[{"path","out","bytes","sha256","verified"}]}` (`id` omitted when
-resuming).
+JSON: `{"id","ts","settings","files":[{"path","out","bytes","sha256","verified"}]}` (`settings` as
+for `download`; `id` omitted when resuming).
 
 ### wgcli clip edit [flags] <id> [text]
 Replaces a note's text (argument or `-f <file>`). `-title` replaces the title (`-title ""` clears

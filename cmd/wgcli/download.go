@@ -259,9 +259,9 @@ func downloadWS(g *globalFlags, o xferOpts, remotePath string, f io.Writer) (siz
 	return size, sum, verified, nil
 }
 
-func printDownloadResult(g *globalFlags, r fileResult, transformName string, elapsed time.Duration) {
+func printDownloadResult(g *globalFlags, r fileResult, s xferSettings, elapsed time.Duration) {
 	throughput := float64(r.Bytes) / 1e6 / elapsed.Seconds()
-	g.report(map[string]any{"path": r.Path, "out": r.Out, "bytes": r.Bytes, "sha256": r.SHA256, "verified": r.Verified, "transform": transformName, "seconds": elapsed.Seconds()},
+	g.report(map[string]any{"path": r.Path, "out": r.Out, "bytes": r.Bytes, "sha256": r.SHA256, "verified": r.Verified, "transform": s.Transform, "settings": s, "seconds": elapsed.Seconds()},
 		"downloaded %d bytes to %s in %s (%.2f MB/s), %s", r.Bytes, r.Out, elapsed.Round(time.Millisecond), throughput, hashNote(r))
 }
 
@@ -320,6 +320,6 @@ func runDownload(args []string) error {
 	if err != nil {
 		return err
 	}
-	printDownloadResult(g, r, o.transformName, time.Since(start))
+	printDownloadResult(g, r, newXferSettings(g, o), time.Since(start))
 	return nil
 }

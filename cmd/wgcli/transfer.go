@@ -62,6 +62,25 @@ type xferNote struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// xferSettings records how a transfer was carried out, so a result's JSON is
+// self-contained audit evidence without a separate "status" call.
+type xferSettings struct {
+	Transform  string `json:"transform"`
+	Backend    string `json:"backend"`
+	ParamCrypt bool   `json:"paramCrypt"`
+	ChunkSize  int64  `json:"chunkSize"`
+	FrameSize  int64  `json:"frameSize,omitempty"`
+}
+
+func newXferSettings(g *globalFlags, o xferOpts) xferSettings {
+	_, paramCrypt := g.paramKeys()
+	s := xferSettings{Transform: o.transformName, Backend: "http", ParamCrypt: paramCrypt, ChunkSize: o.chunkSize}
+	if o.ws {
+		s.Backend, s.FrameSize = "ws", o.frameSize
+	}
+	return s
+}
+
 // xferSummary collects the outcome of a multi-file transfer; text output
 // reports each file as it happens.
 type xferSummary struct {
@@ -72,11 +91,12 @@ type xferSummary struct {
 	Failed      []xferNote   `json:"failed"`
 	Bytes       int64        `json:"bytes"`
 	Transform   string       `json:"transform"`
+	Settings    xferSettings `json:"settings"`
 	Seconds     float64      `json:"seconds"`
 }
 
 func newSummary(g *globalFlags, o xferOpts) *xferSummary {
-	return &xferSummary{g: g, start: time.Now(), Transform: o.transformName,
+	return &xferSummary{g: g, start: time.Now(), Transform: o.transformName, Settings: newXferSettings(g, o),
 		Transferred: []fileResult{}, Skipped: []xferNote{}, Failed: []xferNote{}}
 }
 

@@ -134,3 +134,15 @@ func TestClipAskFileTimeoutResumeHint(t *testing.T) {
 }
 
 func ptrInt64(n int64) *int64 { return &n }
+
+func TestNewXferSettings(t *testing.T) {
+	g := &globalFlags{}
+	http := newXferSettings(g, xferOpts{transformName: "aes-ctr", chunkSize: 4096})
+	if http.Backend != "http" || http.FrameSize != 0 || http.ChunkSize != 4096 || http.Transform != "aes-ctr" || http.ParamCrypt {
+		t.Fatalf("http settings wrong: %+v", http)
+	}
+	ws := newXferSettings(g, xferOpts{transformName: "id", chunkSize: 8192, ws: true, frameSize: 65536})
+	if ws.Backend != "ws" || ws.FrameSize != 65536 {
+		t.Fatalf("ws settings wrong: %+v", ws)
+	}
+}

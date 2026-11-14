@@ -67,7 +67,7 @@ func runClipAskFile(args []string) error {
 	found, err := waitForFiles(g, o.prefix, *dir, "", false, ts, *timeout)
 	if errors.Is(err, errWaitTimeout) {
 		if g.json {
-			printJSON(askFileOut{ID: noteID, TS: ts, Files: []fileResult{}})
+			printJSON(askFileOut{ID: noteID, TS: ts, Settings: newXferSettings(g, o), Files: []fileResult{}})
 		}
 		resume := fmt.Sprintf("clip ask-file -since %d -o %s", ts, *out)
 		if *dir != "" {
@@ -93,7 +93,7 @@ func runClipAskFile(args []string) error {
 	}
 
 	if g.json {
-		printJSON(askFileOut{ID: noteID, TS: ts, Files: results})
+		printJSON(askFileOut{ID: noteID, TS: ts, Settings: newXferSettings(g, o), Files: results})
 		return nil
 	}
 	for _, r := range results {
@@ -103,7 +103,8 @@ func runClipAskFile(args []string) error {
 }
 
 type askFileOut struct {
-	ID    int64        `json:"id,omitempty"`
-	TS    int64        `json:"ts"`
-	Files []fileResult `json:"files"`
+	ID       int64        `json:"id,omitempty"`
+	TS       int64        `json:"ts"`
+	Settings xferSettings `json:"settings"`
+	Files    []fileResult `json:"files"`
 }
