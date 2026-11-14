@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -57,22 +59,24 @@ func warnAttachmentSize(path string, size int) {
 	}
 }
 
-func postClipAttachment(g *globalFlags, noteID int64, localPath, caption, transformName string, args json.RawMessage, t transform.Transformer) (clipAttachmentMeta, error) {
+func postClipAttachment(g *globalFlags, noteID int64, localPath, caption, transformName string, args json.RawMessage, t transform.Transformer) (clipAttachmentMeta, bool, error) {
 	raw, err := g.local.ReadFile(localPath)
 	if err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
+	localSum := sha256.Sum256(raw)
+	localHex := hex.EncodeToString(localSum[:])
 	warnAttachmentSize(localPath, len(raw))
 	encoded, err := t.Transform(bytes.NewReader(raw))
 	if err != nil {
-		return clipAttachmentMeta{}, fmt.Errorf("encoding attachment: %w", err)
+		return clipAttachmentMeta{}, false, fmt.Errorf("encoding attachment: %w", err)
 	}
 
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	specPart, err := mw.CreateFormFile("transform", "transform.json")
 	if err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	spec, err := g.encodeBody(struct {
 		Transform string          `json:"transform"`
@@ -82,25 +86,58 @@ func postClipAttachment(g *globalFlags, noteID int64, localPath, caption, transf
 		Caption   string          `json:"caption,omitempty"`
 	}{transformName, args, noteID, mimeForExt(localPath), caption})
 	if err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	if _, err := specPart.Write(spec); err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	filePart, err := mw.CreateFormFile("file", filepath.Base(localPath))
 	if err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	if _, err := io.Copy(filePart, encoded); err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	mw.Close()
 
 	req, err := g.newRequest(http.MethodPost, "/api/clip/attachment", &body)
 	if err != nil {
-		return clipAttachmentMeta{}, err
+		return clipAttachmentMeta{}, false, err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := g.httpClient().Do(req)
+	if err != nil {
+		return clipAttachmentMeta{}, false, err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return clipAttachmentMeta{}, false, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(respBody)))
+	}
+	var meta clipAttachmentMeta
+	if err := g.decodeJSON(respBody, &meta); err != nil {
+		return clipAttachmentMeta{}, false, err
+	}
+	if meta.SHA256 != "" && meta.SHA256 != localHex {
+		return meta, false, fmt.Errorf("verification failed: the server stored a different image (sent %s, server has %s)", localHex, meta.SHA256)
+	}
+	return meta, meta.SHA256 == localHex, nil
+}
+
+// fetchAttachmentInfo looks up an attachment's metadata (incl. its sha256),
+// so a download can be verified without the hash crossing the wire.
+func fetchAttachmentInfo(g *globalFlags, id int64) (clipAttachmentMeta, error) {
+	reqBody, err := g.encodeBody(struct {
+		ID int64 `json:"id"`
+	}{id})
+	if err != nil {
+		return clipAttachmentMeta{}, err
+	}
+	req, err := g.newRequest(http.MethodPost, "/api/clip/attachment/info", bytes.NewReader(reqBody))
+	if err != nil {
+		return clipAttachmentMeta{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := g.httpClient().Do(req)
 	if err != nil {
 		return clipAttachmentMeta{}, err
@@ -117,46 +154,55 @@ func postClipAttachment(g *globalFlags, noteID int64, localPath, caption, transf
 	return meta, nil
 }
 
-func getClipAttachment(g *globalFlags, id int64, out, transformName string, args json.RawMessage, t transform.Transformer) error {
+func getClipAttachment(g *globalFlags, id int64, out, transformName string, args json.RawMessage, t transform.Transformer) (bool, error) {
+	info, err := fetchAttachmentInfo(g, id)
+	if err != nil {
+		return false, err
+	}
 	body, err := g.encodeBody(struct {
 		ID        int64           `json:"id"`
 		Transform string          `json:"transform"`
 		Args      json.RawMessage `json:"args"`
 	}{id, transformName, args})
 	if err != nil {
-		return err
+		return false, err
 	}
 	req, err := g.newRequest(http.MethodPost, "/api/clip/attachment/download", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := g.httpClient().Do(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(errBody)))
+		return false, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(errBody)))
 	}
 	encoded, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return false, err
 	}
 	reader, err := t.Untransform(bytes.NewReader(encoded))
 	if err != nil {
-		return fmt.Errorf("decoding attachment: %w", err)
+		return false, fmt.Errorf("decoding attachment: %w", err)
 	}
 	f, err := g.local.CreateOutput(out)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Discard()
-	if _, err := io.Copy(f, reader); err != nil {
-		return err
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(f, h), reader); err != nil {
+		return false, err
 	}
-	return f.Commit()
+	got := hex.EncodeToString(h.Sum(nil))
+	if info.SHA256 != "" && got != info.SHA256 {
+		return false, fmt.Errorf("verification failed: attachment %d was altered in transit (got %s, server has %s)", id, got, info.SHA256)
+	}
+	return info.SHA256 == got, f.Commit()
 }
 
 func runClipAttach(args []string) error {
@@ -185,13 +231,22 @@ func runClipAttach(args []string) error {
 	if err != nil {
 		return err
 	}
-	meta, err := postClipAttachment(g, noteID, fs.Arg(1), *caption, *transformName, targs, t)
+	meta, verified, err := postClipAttachment(g, noteID, fs.Arg(1), *caption, *transformName, targs, t)
 	if err != nil {
 		return err
 	}
-	g.writeAttachmentAudit("upload", fmt.Sprintf("attachment %d (note %d)", meta.ID, noteID), fs.Arg(1), *transformName)
-	g.report(meta, "attached image %d to note %d", meta.ID, noteID)
+	g.writeAttachmentAudit("upload", fmt.Sprintf("attachment %d (note %d)", meta.ID, noteID), fs.Arg(1), *transformName, verified)
+	g.report(map[string]any{"id": meta.ID, "mime": meta.Mime, "size": meta.Size, "caption": meta.Caption, "sha256": meta.SHA256, "verified": verified},
+		"attached image %d to note %d (%s)", meta.ID, noteID, verifiedNote(verified))
 	return nil
+}
+
+// verifiedNote describes a transfer's hash check for text output.
+func verifiedNote(verified bool) string {
+	if verified {
+		return "SHA-256 verified"
+	}
+	return "not verified"
 }
 
 func runClipGetAttachment(args []string) error {
@@ -220,15 +275,17 @@ func runClipGetAttachment(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := getClipAttachment(g, id, *out, *transformName, targs, t); err != nil {
+	verified, err := getClipAttachment(g, id, *out, *transformName, targs, t)
+	if err != nil {
 		return err
 	}
-	g.writeAttachmentAudit("download", fmt.Sprintf("attachment %d", id), *out, *transformName)
+	g.writeAttachmentAudit("download", fmt.Sprintf("attachment %d", id), *out, *transformName, verified)
 	var size int64
 	if fi, err := g.local.Stat(*out); err == nil {
 		size = fi.Size()
 	}
-	g.report(map[string]any{"id": id, "out": *out, "bytes": size}, "wrote attachment %d (%d bytes) to %s", id, size, *out)
+	g.report(map[string]any{"id": id, "out": *out, "bytes": size, "verified": verified},
+		"wrote attachment %d (%d bytes) to %s (%s)", id, size, *out, verifiedNote(verified))
 	return nil
 }
 

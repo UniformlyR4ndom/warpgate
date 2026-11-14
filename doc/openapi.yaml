@@ -194,6 +194,13 @@ components:
           type: string
           description: Optional single-line caption (≤200 characters); omitted when empty.
           example: admin-login
+        sha256:
+          type: string
+          description: |
+            SHA-256 of the raw (decoded) image, hex. Lets a client verify a transfer. Empty (and
+            omitted) only for attachments stored before this field existed. Served in metadata
+            responses only, never on the raw-byte attachment download.
+          example: cbe3adc8c0508c91623aa347cd8a6f00a887851bc4c2a7c86bc5029b86265769
 
     NoteMeta:
       type: object
@@ -1339,6 +1346,45 @@ paths:
           description: No attachment with the given ID exists.
         "405":
           description: Method not allowed.
+
+  /api/clip/attachment/info:
+    post:
+      operationId: clipAttachmentInfo
+      summary: Get an attachment's metadata
+      description: |
+        Returns one attachment's metadata, including its `sha256`, so a client can verify a
+        download without the hash ever travelling on the raw-byte image download (which a
+        content-inspecting proxy could fingerprint). The request body and the response may be
+        parameter-encrypted (see CLAUDE.md's "Parameter Encryption").
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                  example: 9
+      responses:
+        "200":
+          description: Attachment metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentMeta'
+        "401":
+          description: |
+            Missing/invalid `X-Auth`, or — with auth enabled — a body that can't be decoded
+            (possibly a wrong key). Malformed under `-no-auth` is `400`; oversize is `413`.
+        "404":
+          description: No attachment with the given ID exists.
+        "405":
+          description: Method not allowed.
+        "413":
+          description: Request body exceeds the parameter-body size limit.
 
   /api/clip/attachment/edit:
     post:

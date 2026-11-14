@@ -65,12 +65,12 @@ func (g *globalFlags) writeAudit(direction string, r fileResult, s xferSettings)
 // writeAttachmentAudit logs a clipboard image transfer. The attachment API
 // carries no server hash, so the entry records the local content hash and
 // leaves verified false. Backend is always http; attachments aren't chunked.
-func (g *globalFlags) writeAttachmentAudit(direction, remote, localPath, transformName string) {
+func (g *globalFlags) writeAttachmentAudit(direction, remote, localPath, transformName string, verified bool) {
 	if g.auditLog == "" {
 		return
 	}
 	_, paramCrypt := g.paramKeys()
-	e := auditEntry{Direction: direction, Remote: remote, Local: localPath,
+	e := auditEntry{Direction: direction, Remote: remote, Local: localPath, Verified: verified,
 		Transform: transformName, Backend: "http", ParamCrypt: paramCrypt}
 	if data, err := g.local.ReadFile(localPath); err == nil {
 		sum := sha256.Sum256(data)

@@ -31,6 +31,7 @@ type clipAttachmentMeta struct {
 	Mime    string `json:"mime"`
 	Size    int64  `json:"size"`
 	Caption string `json:"caption,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 }
 
 // clipNoteMeta mirrors the server's NoteMeta (db.go).
@@ -471,10 +472,11 @@ func createClipNote(g *globalFlags, fs *flag.FlagSet, nf *clipNoteFlags) (clipNo
 	}
 	res.atts = []clipAttachmentMeta{}
 	for _, img := range images {
-		meta, err := postClipAttachment(g, res.id, img.path, img.caption, *nf.transformName, targs, t)
+		meta, verified, err := postClipAttachment(g, res.id, img.path, img.caption, *nf.transformName, targs, t)
 		if err != nil {
 			return res, fmt.Errorf("note %d created with %d of %d image(s); attaching %s failed: %w", res.id, len(res.atts), len(images), img.path, err)
 		}
+		g.writeAttachmentAudit("upload", fmt.Sprintf("attachment %d (note %d)", meta.ID, res.id), img.path, *nf.transformName, verified)
 		res.atts = append(res.atts, meta)
 	}
 	return res, nil

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
@@ -303,7 +305,7 @@ func TestAttachmentRoundTripAndRevBump(t *testing.T) {
 	revBefore, _, _, _, _ := db.ClipState(0)
 
 	img := []byte("\x89PNG\r\n\x1a\n fake png bytes")
-	aid, err := db.InsertAttachment(noteID, "image/png", "first shot", img)
+	aid, _, err := db.InsertAttachment(noteID, "image/png", "first shot", img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +358,7 @@ func TestInsertAttachmentMissingNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.InsertAttachment(123, "image/png", "", []byte("x")); err != errNoteNotFound {
+	if _, _, err := db.InsertAttachment(123, "image/png", "", []byte("x")); err != errNoteNotFound {
 		t.Fatalf("want errNoteNotFound, got %v", err)
 	}
 }
@@ -512,7 +514,7 @@ func TestClipStateLargeSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	noteID := mustInsert(t, db, "with image", "")
-	if _, err := db.InsertAttachment(noteID, "image/png", "", []byte("png")); err != nil {
+	if _, _, err := db.InsertAttachment(noteID, "image/png", "", []byte("png")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -525,5 +527,49 @@ func TestClipStateLargeSnapshot(t *testing.T) {
 	}
 	if last := changed[len(changed)-1]; last.ID != noteID || len(last.Attachments) != 1 {
 		t.Fatalf("last note = %+v", last)
+	}
+}
+
+func TestAttachmentHash(t *testing.T) {
+	db, err := OpenDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	noteID, _, err := db.InsertClipboard("n", "", []byte("t"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := []byte("\x89PNG some image bytes")
+	want := sha256.Sum256(img)
+	wantHex := hex.EncodeToString(want[:])
+
+	id, sha, err := db.InsertAttachment(noteID, "image/png", "cap", img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha != wantHex {
+		t.Errorf("InsertAttachment sha = %s, want %s", sha, wantHex)
+	}
+	meta, ok, err := db.GetAttachmentMeta(id)
+	if err != nil || !ok {
+		t.Fatalf("GetAttachmentMeta: ok=%v err=%v", ok, err)
+	}
+	if meta.SHA256 != wantHex || meta.Size != int64(len(img)) || meta.Caption != "cap" {
+		t.Errorf("meta wrong: %+v", meta)
+	}
+	if _, ok, _ := db.GetAttachmentMeta(9999); ok {
+		t.Error("GetAttachmentMeta of a missing id reported ok")
+	}
+
+	// Backfill: blank an existing row's hash, then re-run migrate.
+	if _, err := db.sql.Exec(`UPDATE clip_attachment SET sha256='' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := backfillAttachmentHashes(db.sql); err != nil {
+		t.Fatal(err)
+	}
+	if meta, _, _ := db.GetAttachmentMeta(id); meta.SHA256 != wantHex {
+		t.Errorf("backfill left sha = %q, want %s", meta.SHA256, wantHex)
 	}
 }

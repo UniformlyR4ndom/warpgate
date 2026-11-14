@@ -162,6 +162,7 @@ func NewServer(cfg Config, db *DB) (srv *Server, err error) {
 	s.mux.Handle("/api/clip/delete", s.withAuth(s.handleClipDelete))
 	s.mux.Handle("/api/clip/attachment", s.withAuth(s.handleClipAttachmentNew))
 	s.mux.Handle("/api/clip/attachment/download", s.withAuth(s.handleClipAttachmentDownload))
+	s.mux.Handle("/api/clip/attachment/info", s.withAuth(s.handleClipAttachmentInfo))
 	s.mux.Handle("/api/clip/attachment/edit", s.withAuth(s.handleClipAttachmentEdit))
 	s.mux.Handle("/api/clip/attachment/delete", s.withAuth(s.handleClipAttachmentDelete))
 	// The WS routes are not wrapped in withAuth: browsers can't set custom

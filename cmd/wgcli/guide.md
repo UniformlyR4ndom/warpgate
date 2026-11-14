@@ -263,11 +263,13 @@ Deletes a note and its images. JSON: `{"id"}`.
 
 ### wgcli clip attach [flags] <note-id> <image>
 Adds an image to a note; `-caption`, and `-transform`/`-key`/`-iv` as for `clip new`. Sent in one
-request (≤ 20 MiB; not chunked). JSON: `{"id","mime","size","caption"}`.
+request (≤ 20 MiB; not chunked). The server returns the stored image's SHA-256, compared with the
+local file (`verified`); a mismatch is an error. JSON: `{"id","mime","size","caption","sha256","verified"}`.
 
 ### wgcli clip get-attachment -o <file> [flags] <attachment-id>
-Saves an image; `-transform`/`-key`/`-iv` choose the disguise on the way down.
-JSON: `{"id","out","bytes"}`.
+Saves an image; `-transform`/`-key`/`-iv` choose the disguise on the way down. The SHA-256 is fetched
+separately (not on the image download, so a proxy can't fingerprint it) and compared with what was
+written (`verified`); a mismatch is an error. JSON: `{"id","out","bytes","verified"}`.
 
 ### wgcli clip delete-attachment <attachment-id>...
 Deletes images, stopping at the first failure. JSON: `{"ids"}`.

@@ -111,12 +111,14 @@ func readAuditLines(t *testing.T, path string) []auditEntry {
 func TestAuditLogAttachments(t *testing.T) {
 	img := []byte("\x89PNG not-really-an-image-but-fine-for-the-client")
 	want := sha256.Sum256(img)
+	wantHex := hex.EncodeToString(want[:])
+	metaJSON := `{"id":7,"mime":"image/png","size":48,"sha256":"` + wantHex + `"}`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/clip/attachment/download":
 			_, _ = w.Write(img)
-		case "/api/clip/attachment":
-			_, _ = w.Write([]byte(`{"id":7,"mime":"image/png","size":48,"caption":""}`))
+		case "/api/clip/attachment/info", "/api/clip/attachment":
+			_, _ = w.Write([]byte(metaJSON))
 		default:
 			http.Error(w, "unexpected", http.StatusNotFound)
 		}
@@ -142,11 +144,10 @@ func TestAuditLogAttachments(t *testing.T) {
 		t.Fatalf("expected 2 audit lines, got %d", len(lines))
 	}
 	dl, ul := lines[0], lines[1]
-	wantHex := hex.EncodeToString(want[:])
-	if dl.Direction != "download" || dl.Verified || dl.SHA256 != wantHex || dl.Transform != "id" {
+	if dl.Direction != "download" || !dl.Verified || dl.SHA256 != wantHex || dl.Transform != "id" {
 		t.Errorf("download entry wrong: %+v", dl)
 	}
-	if ul.Direction != "upload" || ul.Verified || ul.SHA256 != wantHex || ul.Bytes != int64(len(img)) {
+	if ul.Direction != "upload" || !ul.Verified || ul.SHA256 != wantHex || ul.Bytes != int64(len(img)) {
 		t.Errorf("upload entry wrong: %+v", ul)
 	}
 	if dl.Backend != "http" || ul.Backend != "http" {

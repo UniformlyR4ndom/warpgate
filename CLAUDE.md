@@ -102,6 +102,7 @@ accepted risks; update it when a security-relevant decision changes.
 | DELETE   | `/api/clip/delete`      | Yes  | `{"id"}` |
 | POST     | `/api/clip/attachment`  | Yes  | Attach an image; multipart (`transform` part `{transform,args,note_id,mime,caption}` + `file`), image ≤ 20 MiB, body ≤ 20 MiB × 4/3 + 1 MiB |
 | POST     | `/api/clip/attachment/download` | Yes | Image bytes, transformed; `{id,transform,args,contentType?}` |
+| POST     | `/api/clip/attachment/info` | Yes | One attachment's metadata incl. `sha256`, for verifying a download; body `{id}` |
 | POST     | `/api/clip/attachment/edit`     | Yes | `{"id","caption"}` |
 | DELETE   | `/api/clip/attachment/delete`   | Yes | `{"id"}` |
 | GET      | `/`                     | No   | The UI (`web/index.html`) |
@@ -513,7 +514,8 @@ CREATE TABLE clip_attachment (
     mime    TEXT    NOT NULL,
     size    INTEGER NOT NULL,
     data    BLOB    NOT NULL,
-    caption TEXT    NOT NULL DEFAULT ''
+    caption TEXT    NOT NULL DEFAULT '',
+    sha256  TEXT    NOT NULL DEFAULT ''     -- of the raw image; backfilled in migrate
 )
 ```
 
@@ -554,7 +556,13 @@ declared mime must be one of `image/png`, `image/jpeg`, `image/gif`, `image/webp
 and match `http.DetectContentType` of the bytes, else `400`); downloads are transformed
 (`resolveContentType`, stored mime as fallback) and not param-encrypted. The download filename's
 extension comes from that same allowlist (`imageExt`, `web/app/lib/clipboard.js`), so an attachment
-is never saved under an active extension. Store and fetch transforms are independent.
+is never saved under an active extension. Store and fetch transforms are independent. The server
+stores the raw image's `sha256` (`InsertAttachment`) and serves it in `AttachmentMeta` (upload
+response, `clip/state`, and `/api/clip/attachment/info`), but never on the raw-byte download, so a
+proxy can't fingerprint the transfer by its hash. wgcli verifies both directions against it (`clip
+attach` compares the local hash with the upload response; `clip get-attachment` fetches `info`, then
+hashes what it writes), reporting `verified` and recording it in `-audit-log`; a mismatch is an
+error, and a legacy attachment with no stored hash is reported unverified rather than failing.
 
 ## Content Security Policy (`csp.go`)
 

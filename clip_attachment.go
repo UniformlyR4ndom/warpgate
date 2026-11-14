@@ -102,7 +102,7 @@ func (s *Server) handleClipAttachmentNew(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	id, err := s.db.InsertAttachment(spec.NoteID, spec.Mime, spec.Caption, data)
+	id, sha, err := s.db.InsertAttachment(spec.NoteID, spec.Mime, spec.Caption, data)
 	if err == errNoteNotFound {
 		http.Error(w, "note not found", http.StatusNotFound)
 		return
@@ -112,7 +112,35 @@ func (s *Server) handleClipAttachmentNew(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.encodeParamsResponse(w, wasEncrypted, http.StatusOK,
-		AttachmentMeta{ID: id, Mime: spec.Mime, Size: int64(len(data)), Caption: spec.Caption})
+		AttachmentMeta{ID: id, Mime: spec.Mime, Size: int64(len(data)), Caption: spec.Caption, SHA256: sha})
+}
+
+// handleClipAttachmentInfo returns one attachment's metadata, including its
+// sha256, so a client can verify a download without the hash ever travelling
+// on the raw-bytes download response (which a proxy could fingerprint).
+func (s *Server) handleClipAttachmentInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID int64 `json:"id"`
+	}
+	encrypted, err := s.decodeParams(r.Body, &req)
+	if err != nil {
+		s.writeParamError(w, err)
+		return
+	}
+	meta, ok, err := s.db.GetAttachmentMeta(req.ID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "attachment not found", http.StatusNotFound)
+		return
+	}
+	s.encodeParamsResponse(w, encrypted, http.StatusOK, meta)
 }
 
 // handleClipAttachmentDownload returns one image's bytes, transform-disguised

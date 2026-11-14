@@ -2,8 +2,10 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -62,7 +64,8 @@ func migrate(conn *sql.DB) error {
 			note_id INTEGER NOT NULL REFERENCES clipboard(id),
 			mime    TEXT    NOT NULL,
 			size    INTEGER NOT NULL,
-			data    BLOB    NOT NULL
+			data    BLOB    NOT NULL,
+			sha256  TEXT    NOT NULL DEFAULT ''
 		)`,
 	}
 	for _, q := range stmts {
@@ -80,6 +83,12 @@ func migrate(conn *sql.DB) error {
 		return fmt.Errorf("migrating schema: %w", err)
 	}
 	if err := addColumnIfMissing(conn, "clip_attachment", "caption", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("migrating schema: %w", err)
+	}
+	if err := addColumnIfMissing(conn, "clip_attachment", "sha256", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("migrating schema: %w", err)
+	}
+	if err := backfillAttachmentHashes(conn); err != nil {
 		return fmt.Errorf("migrating schema: %w", err)
 	}
 	// Indexes after the rev column exists.
@@ -123,6 +132,41 @@ func (d *DB) KDFSalt() ([]byte, error) {
 		return nil, fmt.Errorf("reading KDF salt: %w", err)
 	}
 	return salt, nil
+}
+
+// backfillAttachmentHashes fills the sha256 of attachments stored before the
+// column existed, hashing each image once.
+func backfillAttachmentHashes(conn *sql.DB) error {
+	rows, err := conn.Query(`SELECT id, data FROM clip_attachment WHERE sha256 = ''`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id  int64
+		sum string
+	}
+	var todo []row
+	for rows.Next() {
+		var id int64
+		var data []byte
+		if err := rows.Scan(&id, &data); err != nil {
+			rows.Close()
+			return err
+		}
+		sum := sha256.Sum256(data)
+		todo = append(todo, row{id, hex.EncodeToString(sum[:])})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, r := range todo {
+		if _, err := conn.Exec(`UPDATE clip_attachment SET sha256 = ? WHERE id = ?`, r.sum, r.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func addColumnIfMissing(conn *sql.DB, table, column, decl string) error {
@@ -197,6 +241,7 @@ type AttachmentMeta struct {
 	Mime    string `json:"mime"`
 	Size    int64  `json:"size"`
 	Caption string `json:"caption,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 }
 
 // NoteMeta is a note as sent in the sync feed: text inline, images by
@@ -292,35 +337,49 @@ func (db *DB) DeleteClipboard(id int64) (bool, error) {
 
 // InsertAttachment stores an image for a note and bumps that note's rev (but
 // not its display timestamp). Returns errNoteNotFound if the note is gone.
-func (db *DB) InsertAttachment(noteID int64, mime, caption string, data []byte) (int64, error) {
+func (db *DB) InsertAttachment(noteID int64, mime, caption string, data []byte) (id int64, sha256hex string, err error) {
+	sum := sha256.Sum256(data)
+	sha256hex = hex.EncodeToString(sum[:])
 	tx, err := db.sql.Begin()
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer tx.Rollback()
 	rev, err := nextRev(tx)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	res, err := tx.Exec(`UPDATE clipboard SET rev = ? WHERE id = ?`, rev, noteID)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return 0, err
+		return 0, "", err
 	} else if n == 0 {
-		return 0, errNoteNotFound
+		return 0, "", errNoteNotFound
 	}
-	res, err = tx.Exec(`INSERT INTO clip_attachment (note_id, mime, caption, size, data) VALUES (?, ?, ?, ?, ?)`,
-		noteID, mime, caption, int64(len(data)), data)
+	res, err = tx.Exec(`INSERT INTO clip_attachment (note_id, mime, caption, size, data, sha256) VALUES (?, ?, ?, ?, ?, ?)`,
+		noteID, mime, caption, int64(len(data)), data, sha256hex)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	aid, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return aid, db.commitRev(tx)
+	return aid, sha256hex, db.commitRev(tx)
+}
+
+// GetAttachmentMeta returns one attachment's metadata (no bytes), including
+// its sha256, or ok false when no attachment has that id.
+func (db *DB) GetAttachmentMeta(id int64) (meta AttachmentMeta, ok bool, err error) {
+	meta.ID = id
+	err = db.sql.QueryRow(`SELECT mime, size, caption, sha256 FROM clip_attachment WHERE id = ?`, id).
+		Scan(&meta.Mime, &meta.Size, &meta.Caption, &meta.SHA256)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AttachmentMeta{}, false, nil
+	}
+	return meta, err == nil, err
 }
 
 // DeleteAttachment removes one image and bumps its owner note's rev. Returns
@@ -461,7 +520,7 @@ func queryNotes(tx *sql.Tx, since int64) ([]NoteMeta, error) {
 }
 
 func attachMeta(tx *sql.Tx, since int64, notes []NoteMeta, index map[int64]int) error {
-	rows, err := tx.Query(`SELECT a.note_id, a.id, a.mime, a.size, a.caption FROM clip_attachment a
+	rows, err := tx.Query(`SELECT a.note_id, a.id, a.mime, a.size, a.caption, a.sha256 FROM clip_attachment a
 		JOIN clipboard c ON c.id = a.note_id WHERE c.rev > ? ORDER BY a.id`, since)
 	if err != nil {
 		return err
@@ -470,7 +529,7 @@ func attachMeta(tx *sql.Tx, since int64, notes []NoteMeta, index map[int64]int) 
 	for rows.Next() {
 		var noteID int64
 		var a AttachmentMeta
-		if err := rows.Scan(&noteID, &a.ID, &a.Mime, &a.Size, &a.Caption); err != nil {
+		if err := rows.Scan(&noteID, &a.ID, &a.Mime, &a.Size, &a.Caption, &a.SHA256); err != nil {
 			return err
 		}
 		if i, ok := index[noteID]; ok {
