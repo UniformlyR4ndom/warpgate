@@ -188,6 +188,12 @@ Creates one directory in the upload directory; its parent must exist, at most 4 
 like `mkdir -p`; the 4-level limit still applies to each level. JSON: `{"path","created"}` with
 `-p` (`created` lists the directories actually made, empty if all existed), else `{"path"}`.
 
+### wgcli ul-delete [flags] <upload-path>
+Deletes one file or empty directory in the upload directory (only there; the download root has no
+delete). A non-empty directory, a missing path, or one leaving the root is an error; a symlink is
+removed itself, not its target. On a flat upload directory it takes a top-level name only. JSON:
+`{"path"}`.
+
 ### wgcli clip list [flags]
 Notes, newest first. `-since <rev>`: only notes created or edited after that revision.
 `-limit <n>`: only the newest n. `-search <text>` with `-scope all|title|content`: case-insensitive

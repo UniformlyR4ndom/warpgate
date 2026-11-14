@@ -49,6 +49,8 @@ func main() {
 		err = runUpload(args)
 	case "mkdir":
 		err = runMkdir(args)
+	case "ul-delete":
+		err = runUlDelete(args)
 	case "clip":
 		err = runClip(args)
 	case "sim":
@@ -160,6 +162,7 @@ Commands:
   download  [flags] <remote-path>              download, reversing the transform (-ul: from the upload directory)
   upload    [flags] <local-file>                upload, applying the transform (-dir: into a subdirectory)
   mkdir     [flags] <remote-dir>                create a directory in the upload directory (-p: with parents)
+  ul-delete [flags] <upload-path>              delete a file or empty directory in the upload directory
   clip      list|get|new|ask|ask-file|edit|delete|attach|get-attachment|delete-attachment|caption|wait
             manage clipboard notes/images (newest first; "ask" posts a note and waits for a reply,
             "ask-file" posts a note and downloads the file the operator uploads back)
