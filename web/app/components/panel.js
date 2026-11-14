@@ -15,7 +15,7 @@ const TIP = {
   ulchunk: "Split a file upload into multiple sequential requests instead of one, useful for very large files or flaky connections. HTTP POST backend only.",
   ulsize: "Size of each uploaded chunk, in megabytes (at most 250).",
   auto: "Reload the current tab's list every second.",
-  confirm: "Ask for confirmation before deleting a clipboard note.",
+  confirm: "Ask for confirmation before deleting a clipboard note or an uploaded file.",
   pcrypt: "Encrypt JSON request bodies and WebSocket control messages using keys derived from the passphrase, so a proxy inspecting plaintext traffic can't read transform keys or paths.",
   backend: "Transport used for downloads, uploads, and the benchmark tab. WebSocket uses one connection per file with a configurable wire frame size.",
   frame: "Maximum size of each WebSocket frame. Clamped to the range the server allows.",
@@ -105,7 +105,7 @@ export function Panel() {
 
           <${Section} title="General" openKey="generalOpen">
             <label class="auto-label" title=${TIP.auto}><input type="checkbox" ...${check(settings, 'autoRefresh')} /> Auto-refresh</label>
-            <label class="auto-label" title=${TIP.confirm}><input type="checkbox" ...${check(settings, 'confirmDelete')} /> Confirm note delete</label>
+            <label class="auto-label" title=${TIP.confirm}><input type="checkbox" ...${check(settings, 'confirmDelete')} /> Confirm delete</label>
             ${authKeyHash.value && html`
               <label class="auto-label" title=${TIP.pcrypt}><input type="checkbox" ...${check(settings.paramCrypt, 'enabled')} /> Parameter obfuscation</label>`}
             ${tabTransport && html`<div>

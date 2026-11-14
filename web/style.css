@@ -586,6 +586,20 @@ th {
   line-height: 1;
 }
 
+.col-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.del-btn {
+  vertical-align: middle;
+}
+
+.trash-icon {
+  display: block;
+}
+
 .clip-delete:hover {
   color: #e05252;
 }

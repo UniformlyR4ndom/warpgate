@@ -188,6 +188,7 @@ func NewServer(cfg Config, db *DB) (srv *Server, err error) {
 			s.registerBrowse("/api/ul/", s.ulRoot)
 			s.mux.Handle("/api/ul/mkdir", s.withAuth(s.handleMkdir))
 		}
+		s.mux.Handle("/api/ul/delete", s.withAuth(s.handleUlDelete))
 		s.mux.Handle("/api/files/upload", s.withAuth(s.handleUpload))
 		s.mux.Handle("/api/files/ul-list", s.withAuth(s.handleUlList))
 		s.mux.Handle("/api/files/ws/upload", http.HandlerFunc(s.handleWSUpload))

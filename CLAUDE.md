@@ -92,6 +92,7 @@ accepted risks; update it when a security-relevant decision changes.
 | GET      | `/api/files/ul-list`    | Yes  | Top level of the upload directory (the `-ul-flat` UI) |
 | POST     | `/api/ul/list`, `/api/ul/download` | Yes | Like the `/api/files/` variants, in the upload directory |
 | POST     | `/api/ul/mkdir`         | Yes  | Create one directory in the upload directory; body `{"path":"a/b"}` |
+| POST     | `/api/ul/delete`        | Yes  | Delete one file or empty directory in the upload directory; body `{"path":"a/b"}`; `204` |
 | Upgrade  | `/api/files/ws/download`, `/api/ul/ws/download`, `/api/files/ws/upload` | in-band | WebSocket variants |
 | POST     | `/api/sim/download`, `/api/sim/upload` | Yes | Benchmark: synthesized download / hashed upload, no transform |
 | Upgrade  | `/api/sim/ws/download`, `/api/sim/ws/upload` | in-band | WebSocket variants |
@@ -263,7 +264,15 @@ each result is still a complete file. Accepted: upload each target under one spe
 
 **Directory creation** (`mkdir.go`): exactly one directory whose parent exists — `201`, `409` if the
 name exists, `404` without parent. At most `ulMkdirMaxDepth` (4) levels below `-ul-root` (creation
-only; deeper existing directories are usable). Deliberately no delete, rename or symlink endpoint.
+only; deeper existing directories are usable). No rename or symlink endpoint.
+
+**Deletion** (`uldelete.go`, `handleUlDelete`): `POST /api/ul/delete` `{"path"}` removes one file or
+*empty* directory below `-ul-root` via `ulRoot.Remove` — `204`; `404` missing; `409` a non-empty
+directory; `403` the temp dir (`reachesUlTmp`) or an escaping symlink (`isPathEscape`); `400` an
+invalid path. A symlink is removed itself, not its target. Registered whenever `-ul-root` is set,
+including under `-ul-flat` (the one `/api/ul/*` route that mode keeps; a path with a separator is a
+`400` there). Only the upload root has it, so the download root is immutable unless `-root` and
+`-ul-root` are the same directory.
 
 **Name rules** (`validName`, `path.go`, on top of `internal/filename.Valid`, which wgcli applies
 to downloaded names) for files and created directories: not empty, `.` or `..`; no `/`, `\` or
@@ -622,7 +631,11 @@ scroll position under auto-refresh.
 (`dl`/`ul`); `API_PREFIX` maps the root to `/api/files/` or `/api/ul/`. Transfers carry their root, so
 each tab lists its own. The Upload tab adds a drop zone (uploads go into the directory current when
 they start) and "New folder" (disabled at `MKDIR_MAX_DEPTH`). With `state.ulFlat` it shows the flat
-`loadUploadDir` table instead (`refreshUpload` picks).
+`loadUploadDir` table instead (`refreshUpload` picks). Rows render through `FileRow`; the Upload tab
+(both modes) passes `onDelete`, which adds a per-row trash button (`deleteUploadEntry` → a
+`settings.confirmDelete`-gated confirm → `/api/ul/delete`, then `reloadUpload`). The Download tab
+passes no `onDelete`, so the download root has no delete control. `confirmDelete` ("Confirm delete")
+now gates both note and uploaded-file deletions.
 
 `load`/`pollClipboard` go through a per-context `makeRequestGuard` (`lib/loadguard.js`): a response
 whose context changed while in flight (navigation, auth-key/DB change) is dropped instead of

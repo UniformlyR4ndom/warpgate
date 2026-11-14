@@ -1,10 +1,10 @@
 import { html, text } from './html.js';
 import { useRef, useEffect } from '../vendor/hooks.module.js';
 import { state } from '../store.js';
-import { uploadFiles, createDir, MKDIR_MAX_DEPTH } from '../lib/upload.js';
+import { uploadFiles, createDir, deleteUploadEntry, MKDIR_MAX_DEPTH } from '../lib/upload.js';
 import { TransferList } from './transfers.js';
-import { FileBrowser } from './browser.js';
-import { formatSize, formatTSAt, utcOffsetLabel, currentUTCOffset } from '../lib/util.js';
+import { FileBrowser, FileRow } from './browser.js';
+import { utcOffsetLabel, currentUTCOffset } from '../lib/util.js';
 
 function DropZone() {
   var input = null;
@@ -43,15 +43,12 @@ function FlatUploadTab() {
       ${state.uploadEntries.length > 0 && html`
         <table>
           <thead>
-            <tr><th>Name</th><th class="col-mtime">${'Modified (' + utcOffsetLabel(off) + ')'}</th><th class="col-size">Size</th></tr>
+            <tr><th>Name</th><th class="col-mtime">${'Modified (' + utcOffsetLabel(off) + ')'}</th><th class="col-size">Size</th><th class="col-actions"></th></tr>
           </thead>
           <tbody>
             ${state.uploadEntries.map((entry) => html`
-              <tr key=${entry.name} class="entry file">
-                <td><span class="icon">📄</span><span>${entry.name}</span></td>
-                <td class="col-mtime">${entry.mtime ? formatTSAt(entry.mtime, off) : ''}</td>
-                <td class="col-size">${formatSize(entry.size)}</td>
-              </tr>`)}
+              <${FileRow} key=${entry.name} entry=${entry} off=${off}
+                onDelete=${(en) => deleteUploadEntry(en.name)} />`)}
           </tbody>
         </table>`}
       ${!state.uploadError && state.uploadEntries.length === 0 && html`<div class="upload-empty">No files uploaded yet.</div>`}
@@ -104,6 +101,6 @@ export function UploadTab() {
       ${listErr && html`<div class="error">${listErr}</div>`}
       <${DropZone} />
       <${TransferList} root="ul" />
-      <${FileBrowser} root="ul" actions=${html`<${NewDir} />`} />
+      <${FileBrowser} root="ul" actions=${html`<${NewDir} />`} onDelete=${(en) => deleteUploadEntry(en.name)} />
     </div>`;
 }

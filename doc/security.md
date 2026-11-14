@@ -83,6 +83,12 @@ Confidentiality is provided only by TLS, and only as far as no proxy intercepts 
 - Uploads are written to a temp directory and renamed over the target only when complete, so an
   aborted or failed upload never touches the existing file. The temp directory is unreachable
   through the API under any spelling.
+- Deletion (`POST /api/ul/delete`) is confined to the upload root and removes only one file or an
+  empty directory; the temp directory and escaping symlinks are refused, and a symlink is removed
+  itself rather than its target, so a delete can never reach outside `-ul-root`. There is no rename
+  endpoint. The download root has no delete route, so it stays immutable unless `-root` and
+  `-ul-root` are the same directory (then the shared tree is deletable, by the operator's choice).
+  Accepted: any authenticated client may delete any file under `-ul-root`.
 - File and directory names are validated, including names Windows would reinterpret.
 - Transforms that hold their input in memory (`pdf`, `html-b64`) take at most 256 MiB of plaintext
   per request, chunk or WS upload (`413`), checked before the data is read into memory; the

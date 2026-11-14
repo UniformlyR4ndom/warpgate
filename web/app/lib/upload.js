@@ -57,6 +57,22 @@ export async function createDir(name) {
   reload('ul');
 }
 
+export async function deleteUploadEntry(name) {
+  if (settings.confirmDelete && !window.confirm('Delete "' + name + '"?')) return;
+  var path = state.ulFlat ? name : state.browse.ul.segments.concat([name]).join('/');
+  state.uploadError = null;
+  try {
+    var res = await apiFetch(API_BASE + '/api/ul/delete', {
+      method: 'POST', headers: jsonHeaders(), body: encodeBody({ path: path }),
+    });
+    if (!res.ok && res.status !== 404) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+  } catch (err) {
+    state.uploadError = 'Deleting "' + name + '" failed: ' + err.message;
+    return;
+  }
+  reloadUpload();
+}
+
 export async function uploadFiles(files) {
   state.uploadError = null;
   // Fixed at the start, so navigating away or changing settings mid-upload
