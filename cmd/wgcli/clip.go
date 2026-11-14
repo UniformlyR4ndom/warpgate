@@ -625,7 +625,7 @@ func runClipDelete(args []string) error {
 
 func runClip(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: wgcli clip <list|get|new|ask|edit|delete|attach|get-attachment|delete-attachment|caption|wait> [flags] [args...]")
+		return fmt.Errorf("usage: wgcli clip <list|get|new|ask|ask-file|edit|delete|attach|get-attachment|delete-attachment|caption|wait> [flags] [args...]")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -637,6 +637,8 @@ func runClip(args []string) error {
 		return runClipNew(rest)
 	case "ask":
 		return runClipAsk(rest)
+	case "ask-file":
+		return runClipAskFile(rest)
 	case "edit":
 		return runClipEdit(rest)
 	case "delete":

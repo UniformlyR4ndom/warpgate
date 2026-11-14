@@ -160,8 +160,9 @@ Commands:
   download  [flags] <remote-path>              download, reversing the transform (-ul: from the upload directory)
   upload    [flags] <local-file>                upload, applying the transform (-dir: into a subdirectory)
   mkdir     [flags] <remote-dir>                create a directory in the upload directory (-p: with parents)
-  clip      list|get|new|ask|edit|delete|attach|get-attachment|delete-attachment|caption|wait
-            manage clipboard notes/images (newest first; "ask" posts a note and waits for a reply)
+  clip      list|get|new|ask|ask-file|edit|delete|attach|get-attachment|delete-attachment|caption|wait
+            manage clipboard notes/images (newest first; "ask" posts a note and waits for a reply,
+            "ask-file" posts a note and downloads the file the operator uploads back)
   wait-file [flags] [path]                      wait for a file, or a new file in a directory (exit 2 on timeout)
   sim       download|upload [flags]             probe transport via a synthetic file/buffer (no filesystem I/O, no transform)
   register  [flags] [registration-url]          register this client's IP with the IP firewall (default URL: -url)

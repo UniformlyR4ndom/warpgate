@@ -82,6 +82,26 @@ func checkDownload(g *globalFlags, prefix, remotePath, want, got string, recheck
 	return false, fmt.Errorf("verification failed: data altered in transit (SHA-256 %s, server has %s)", got, want)
 }
 
+// buildXferOpts resolves the transform and bundles the per-file download
+// settings, rejecting a chunk size a buffering transform can't handle.
+func buildXferOpts(prefix, transformName, key, iv, password string, chunkSize, frameSize int64, ws, verify bool) (xferOpts, error) {
+	transformArgs, err := buildTransformArgs(transformName, key, iv, password, "")
+	if err != nil {
+		return xferOpts{}, err
+	}
+	transformer, err := transform.New(transformName, transformArgs)
+	if err != nil {
+		return xferOpts{}, fmt.Errorf("constructing transform: %w", err)
+	}
+	if transform.Buffers(transformer) && chunkSize > transform.MaxBufferedPlain {
+		return xferOpts{}, fmt.Errorf("--chunk-size: transform %q handles at most %d bytes per request", transformName, transform.MaxBufferedPlain)
+	}
+	return xferOpts{
+		prefix: prefix, transformName: transformName, transformArgs: transformArgs, transformer: transformer,
+		chunkSize: chunkSize, frameSize: frameSize, ws: ws, verify: verify,
+	}, nil
+}
+
 // downloadFile downloads remotePath to out, which appears only complete and
 // verified. entry, if known, saves a lookup.
 func downloadFile(g *globalFlags, o xferOpts, remotePath, out string, entry *listEntry) (fileResult, error) {
@@ -278,20 +298,9 @@ func runDownload(args []string) error {
 		return fmt.Errorf("--backend must be http or ws")
 	}
 
-	transformArgs, err := buildTransformArgs(*transformName, *key, *iv, *password, "")
+	o, err := buildXferOpts(apiPrefix(*ul), *transformName, *key, *iv, *password, *chunkSize, *frameSize, *backend == "ws", !*noVerify)
 	if err != nil {
 		return err
-	}
-	transformer, err := transform.New(*transformName, transformArgs)
-	if err != nil {
-		return fmt.Errorf("constructing transform: %w", err)
-	}
-	if transform.Buffers(transformer) && *chunkSize > transform.MaxBufferedPlain {
-		return fmt.Errorf("--chunk-size: transform %q handles at most %d bytes per request", *transformName, transform.MaxBufferedPlain)
-	}
-	o := xferOpts{
-		prefix: apiPrefix(*ul), transformName: *transformName, transformArgs: transformArgs, transformer: transformer,
-		chunkSize: *chunkSize, frameSize: *frameSize, ws: *backend == "ws", verify: !*noVerify,
 	}
 
 	if fs.NArg() > 1 || *recursive || *parents {

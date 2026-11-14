@@ -207,6 +207,53 @@ type waitFileOut struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 
+// waitForFiles blocks until a file matching the target appears in dir of the
+// root named by prefix, then returns the matching entries. With a name it
+// waits for that file (newOnly: only a newer version than the present one);
+// without, any new file. since > 0 counts files modified from then on,
+// including ones already present when the wait starts.
+func waitForFiles(g *globalFlags, prefix, dir, name string, newOnly bool, since int64, timeout time.Duration) ([]listEntry, error) {
+	var baseline map[string]fileVersion
+	var found []listEntry
+	err := pollUntil(timeout, func() (bool, error) {
+		entries, err := fetchList(g, prefix, dir)
+		if err != nil {
+			return false, err
+		}
+		current := map[string]fileVersion{}
+		for _, e := range entries {
+			if e.Type == "f" && (name == "" || e.Name == name) {
+				current[e.Name] = versionOf(e)
+			}
+		}
+		if since > 0 {
+			for n, v := range current {
+				if v.mtime >= since {
+					found = append(found, filesNamed(entries, n)...)
+				}
+			}
+			return len(found) > 0, nil
+		}
+		if baseline == nil {
+			baseline = current
+			// A file that exists already is the answer, unless -new asks
+			// for a newer version.
+			if _, ok := current[name]; name != "" && ok && !newOnly {
+				found = filesNamed(entries, name)
+				return true, nil
+			}
+			return false, nil
+		}
+		for n, v := range current {
+			if old, ok := baseline[n]; !ok || old != v {
+				found = append(found, filesNamed(entries, n)...)
+			}
+		}
+		return len(found) > 0, nil
+	})
+	return found, err
+}
+
 func runWaitFile(args []string) error {
 	fs := flag.NewFlagSet("wait-file", flag.ContinueOnError)
 	g := addGlobalFlags(fs)
@@ -261,44 +308,7 @@ func runWaitFile(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "wgcli: waiting for %s in the %s (timeout %s)...\n", desc, root, *timeout)
 
-	var baseline map[string]fileVersion
-	var found []listEntry
-	err := pollUntil(*timeout, func() (bool, error) {
-		entries, err := fetchList(g, prefix, dir)
-		if err != nil {
-			return false, err
-		}
-		current := map[string]fileVersion{}
-		for _, e := range entries {
-			if e.Type == "f" && (name == "" || e.Name == name) {
-				current[e.Name] = versionOf(e)
-			}
-		}
-		if *since > 0 {
-			for n, v := range current {
-				if v.mtime >= *since {
-					found = append(found, filesNamed(entries, n)...)
-				}
-			}
-			return len(found) > 0, nil
-		}
-		if baseline == nil {
-			baseline = current
-			// A file that exists already is the answer, unless -new asks
-			// for a newer version.
-			if _, ok := current[name]; name != "" && ok && !*newOnly {
-				found = filesNamed(entries, name)
-				return true, nil
-			}
-			return false, nil
-		}
-		for n, v := range current {
-			if old, ok := baseline[n]; !ok || old != v {
-				found = append(found, filesNamed(entries, n)...)
-			}
-		}
-		return len(found) > 0, nil
-	})
+	found, err := waitForFiles(g, prefix, dir, name, *newOnly, *since, *timeout)
 	if errors.Is(err, errWaitTimeout) {
 		if g.json {
 			printJSON([]waitFileOut{})

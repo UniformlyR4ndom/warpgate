@@ -227,6 +227,22 @@ uses the server's long poll (one held request per change, at most one per second
 instant a reply lands; `-no-long-poll` reverts to 2s polling, as wgcli does by itself for the rest
 of the run if a proxy cuts a held request.
 
+### wgcli clip ask-file -o <dir> [flags] [text]
+Posts a note asking the operator to upload a file, waits for that upload to appear, then downloads
+and verifies it — the file counterpart of `clip ask`. The note is text only (`text` or `-f`, plus
+`-title`). `-o <dir>` (required) is the local directory the file(s) land in, under their own names.
+It always watches the server's upload directory; `-dir <subdir>` scopes the watch to a subdirectory
+(the one you told the operator to use). Any new upload counts, so you needn't know the filename.
+`-transform`/`-key`/`-iv`/`-password` are the **download** disguise for pulling the file back
+(default `id`), independent of how it was uploaded; `-backend http|ws`, `-chunk-size`, `-frame-size`
+and `-no-verify` work as for `download`.
+`-timeout` (default `2m`, as in `clip ask`): on timeout the note stays posted and it prints a
+`clip ask-file -since <ts> -o <dir>` that resumes the wait and download without re-posting. `-since
+<unix-time>` is that resume mode — it skips posting and waits for uploads modified from then. A
+stderr line reports progress; don't take it for the result.
+JSON: `{"id","ts","files":[{"path","out","bytes","sha256","verified"}]}` (`id` omitted when
+resuming).
+
 ### wgcli clip edit [flags] <id> [text]
 Replaces a note's text (argument or `-f <file>`). `-title` replaces the title (`-title ""` clears
 it); without `-title` the title stays. JSON: `{"id"}`.
@@ -272,6 +288,8 @@ output on stderr for the result. JSON: `[{"path","size","mtime","sha256"}]`.
   blocks until a reply, with no `since` to carry. Run it in the background if your environment
   allows it, so you stay responsive while the operator takes their time; otherwise rely on its
   `-timeout` and the `clip wait -since` it prints to resume.
+- For a file, `wgcli clip ask-file -o ./in "please upload …"` posts the note and downloads whatever
+  the operator uploads back, verified, in one step — again with a `-since` resume on timeout.
 - To do it by hand, or to wait for an uploaded *file* rather than a note:
   1. `wgcli clip new "please paste …"`, keeping `since` and `ts` from its output.
   2. `wgcli clip wait -since <since>` for a reply note, or `wgcli wait-file -ul -since <ts>` for an
