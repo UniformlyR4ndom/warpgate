@@ -6,7 +6,8 @@ for sharing notes.
 `wgcli [global flags] <command> [flags] [args]`. Flags may follow arguments; `--` ends flags (for text
 starting with `-`). Only global flags may precede the command. `clip` and `sim` take their subcommand
 next: `wgcli clip new …`, not `wgcli clip -json new`. `wgcli <command> -h` lists the command's flags,
-with the defaults your `WGCLI_*` variables set.
+with the defaults your `WGCLI_*` variables set. For a one-screen version of this guide, run
+`wgcli guide quickstart`.
 
 ## Typical workflow
 

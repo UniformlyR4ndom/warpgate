@@ -88,6 +88,30 @@ func mentionsFlag(text, name string) bool {
 	return regexp.MustCompile(`(^|[^\w-])-` + regexp.QuoteMeta(name) + `([^\w-]|$)`).MatchString(text)
 }
 
+func TestQuickstartCommands(t *testing.T) {
+	c := exec.Command(os.Args[0])
+	c.Env = append(os.Environ(), mainArgsEnv+"=guide quickstart")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("guide quickstart: %v\n%s", err, out)
+	}
+	qs := string(out)
+	if !strings.Contains(qs, "# wgcli quickstart") {
+		t.Fatalf("quickstart missing its heading:\n%s", qs)
+	}
+
+	cmds := usageCommands()
+	for _, m := range regexp.MustCompile(`(?m)^wgcli (\S+)(?: (\S+))?`).FindAllStringSubmatch(qs, -1) {
+		cmd := m[1]
+		if (cmd == "clip" || cmd == "sim") && m[2] != "" {
+			cmd += " " + m[2]
+		}
+		if !slices.Contains(cmds, cmd) {
+			t.Errorf("quickstart shows %q, not a known command", cmd)
+		}
+	}
+}
+
 func TestGuideMatchesFlags(t *testing.T) {
 	var global []string
 	fs := flag.NewFlagSet("", flag.ContinueOnError)

@@ -15,6 +15,9 @@ import (
 //go:embed guide.md
 var guide string
 
+//go:embed quickstart.md
+var quickstart string
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -59,7 +62,15 @@ func main() {
 	case "wait-file":
 		err = runWaitFile(args)
 	case "guide":
-		fmt.Print(guide)
+		switch {
+		case len(args) == 0:
+			fmt.Print(guide)
+		case args[0] == "quickstart":
+			fmt.Print(quickstart)
+		default:
+			fmt.Fprintf(os.Stderr, "wgcli: unknown guide topic %q (try \"wgcli guide\" or \"wgcli guide quickstart\")\n", args[0])
+			os.Exit(1)
+		}
 		return
 	case "-h", "--help", "help":
 		usage()
@@ -156,7 +167,7 @@ Commands:
   register  [flags] [registration-url]          register this client's IP with the IP firewall (default URL: -url)
   derive-key [flags]                            print the key derived from -auth-key (for -auth-k / WGCLI_AUTH_K)
   connect-info [token]                          decode a connect token (default: WGCLI_CONNECT)
-  guide                                         full usage guide for scripts and agents (Markdown, stdout)
+  guide [quickstart]                            usage guide for scripts and agents (Markdown, stdout); "quickstart" is the short version
 
 Run "wgcli <command> -h" for command-specific flags.
 `
