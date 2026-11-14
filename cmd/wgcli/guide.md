@@ -220,7 +220,10 @@ missed however fast it comes; it ignores its own note unless `-any-source`, and 
 take output on stderr for the end. `-reply-out <file>` also writes the reply's text to a local file
 (the newest match if several), sparing a follow-up `clip get -raw`. `-timeout` (default `2m`; `90s`,
 `5m`, or plain seconds; `0` = indefinitely): on timeout it exits with status 2 and prints the
-`clip wait -since` that resumes the wait without a gap, so the posted note isn't lost.
+`clip wait -since` that resumes the wait without a gap, so the posted note isn't lost. The wait
+uses the server's long poll (one held request per change, at most one per second), waking the
+instant a reply lands; `-no-long-poll` reverts to 2s polling, as wgcli does by itself for the rest
+of the run if a proxy cuts a held request.
 
 ### wgcli clip edit [flags] <id> [text]
 Replaces a note's text (argument or `-f <file>`). `-title` replaces the title (`-title ""` clears
@@ -248,7 +251,9 @@ Waits until a note is created or edited after `-since <rev>` (default: from now)
 notes like `clip list`. Ignores notes written by wgcli unless `-any-source`. `-search`/`-scope` as
 in `clip list` wait for a specific note. `-timeout` (default `2m`; `90s`, `5m`, or plain seconds;
 `0` = indefinitely); on timeout it exits with status 2, prints `{"rev","notes":[]}` and says which
-`-since` continues without gaps.
+`-since` continues without gaps. It long-polls the server (one held request per change, at most one
+per second); `-no-long-poll` reverts to 2s polling, as wgcli does by itself for the rest of the run
+if a proxy cuts a held request.
 
 ### wgcli wait-file [flags] [path]
 Waits for a file, by default in the download root (`-ul`: the upload directory, where the

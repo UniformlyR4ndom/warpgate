@@ -527,7 +527,10 @@ display timestamp).
   until the next commit that bumps `clip_rev` (`DB.RevChanged`, a channel closed and replaced by
   `commitRev`), `clipPollWait` (`defaultClipPollWait`, 25 s; a `Config` field for tests), the client
   leaving, or shutdown (`Server.shuttingDown`, closed via `RegisterOnShutdown`, since `Shutdown`
-  waits for requests).
+  waits for requests). The UI and `wgcli clip wait`/`clip ask` (`pollClipReply`) use `wait`, each
+  held request bounded by `-timeout` and spaced ≥ 1 s; a proxy cutting a held request (gateway
+  status or EOF) drops wgcli to plain 2 s polling for the rest of the run (`-no-long-poll` /
+  `WGCLI_NO_LONG_POLL` opts out up front).
 Writes serialize, so the cursor only moves forward. Concurrent edits of one note: last writer wins.
 
 **Handlers**: `data` is base64, decoded in the handler. `title` and image `caption`

@@ -84,6 +84,12 @@ var transferEnv = map[string]string{
 	"transform":  "WGCLI_TRANSFORM",
 }
 
+// commandEnv maps command-specific flags to their environment fallback, for
+// the commands that register them.
+var commandEnv = map[string]string{
+	"no-long-poll": "WGCLI_NO_LONG_POLL",
+}
+
 func addGlobalFlags(fs *flag.FlagSet) *globalFlags {
 	g := &globalFlags{}
 	fs.StringVar(&g.url, "url", "http://localhost:8080", "warpgate server base URL (env WGCLI_URL)")
@@ -127,7 +133,7 @@ func parseFlags(fs *flag.FlagSet, g *globalFlags, args []string) error {
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	g.fromEnv = map[string]bool{}
-	for _, m := range []map[string]string{globalEnv, transferEnv} {
+	for _, m := range []map[string]string{globalEnv, transferEnv, commandEnv} {
 		for name, env := range m {
 			v, ok := os.LookupEnv(env)
 			if set[name] || !ok || fs.Lookup(name) == nil {

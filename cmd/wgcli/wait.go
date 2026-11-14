@@ -2,11 +2,13 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"slices"
@@ -49,6 +51,20 @@ func isTransient(err error) bool {
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
+// isProxyStatus reports gateway statuses a proxy returns when it cuts a held
+// long-poll request short.
+func isProxyStatus(err error) bool {
+	var e *clipStateError
+	return errors.As(err, &e) &&
+		(e.code == http.StatusBadGateway || e.code == http.StatusGatewayTimeout ||
+			e.code == http.StatusRequestTimeout)
+}
+
+// minLongPollGap keeps long-poll requests to at most one per second even when
+// the server answers at once (an old server ignoring wait, or a change that
+// doesn't match the filter).
+const minLongPollGap = time.Second
+
 func runClipWait(args []string) error {
 	fs := flag.NewFlagSet("clip wait", flag.ContinueOnError)
 	g := addGlobalFlags(fs)
@@ -57,6 +73,7 @@ func runClipWait(args []string) error {
 	search := fs.String("search", "", "only notes containing this (case-insensitive)")
 	scope := fs.String("scope", "all", "where -search looks: all|title|content (content includes image captions)")
 	anySource := fs.Bool("any-source", false, "also wake on notes written by wgcli (source cli)")
+	noLongPoll := addLongPollFlag(fs)
 	if err := parseFlags(fs, g, args); err != nil {
 		return err
 	}
@@ -64,7 +81,7 @@ func runClipWait(args []string) error {
 		return fmt.Errorf("-scope must be all, title or content")
 	}
 
-	found, last, rev, err := pollClipReply(g, *since, *timeout, *search, *scope, *anySource)
+	found, last, rev, err := pollClipReply(g, *since, *timeout, *search, *scope, *anySource, *noLongPoll)
 	if errors.Is(err, errWaitTimeout) {
 		if last != nil {
 			last.Reset = false
@@ -83,48 +100,89 @@ func runClipWait(args []string) error {
 
 // pollClipReply waits from revision start (negative: from the clipboard's
 // current revision) until a note is created or edited, skipping wgcli's own
-// notes unless anySource and, with search, requiring a match in scope. It
-// returns the matching notes, the last state seen (for a timeout printout)
-// and the revision reached.
-func pollClipReply(g *globalFlags, start int64, timeout time.Duration, search, scope string, anySource bool) ([]clipNoteMeta, *clipStateResponse, int64, error) {
+// notes unless anySource and, with search, requiring a match in scope. Unless
+// noLongPoll, it uses the server's clip/state long poll, falling back to plain
+// polling for the rest of the run if a proxy cuts a held request. It returns
+// the matching notes, the last state seen (for a timeout printout) and the
+// revision reached.
+func pollClipReply(g *globalFlags, start int64, timeout time.Duration, search, scope string, anySource, noLongPoll bool) ([]clipNoteMeta, *clipStateResponse, int64, error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	longPoll := !noLongPoll
 	rev := start
 	var last *clipStateResponse
 	var found []clipNoteMeta
-	err := pollUntil(timeout, func() (bool, error) {
-		if rev < 0 {
-			state, err := fetchClipState(g, 0)
-			if err != nil {
-				return false, err
+
+	for {
+		var remaining time.Duration
+		if !deadline.IsZero() {
+			if remaining = time.Until(deadline); remaining <= 0 {
+				return found, last, rev, errWaitTimeout
 			}
-			rev, last = state.Rev, state
-			return false, nil
 		}
-		state, err := fetchClipState(g, rev)
+		ctx := context.Background()
+		var cancel context.CancelFunc
+		if remaining > 0 {
+			ctx, cancel = context.WithTimeout(ctx, remaining)
+		}
+		reqStart := time.Now()
+		// A wait is only meaningful once the current revision is known, so the
+		// first fetch when start is negative never holds.
+		boot := rev < 0
+		state, err := fetchClipState(ctx, g, max(rev, 0), longPoll && !boot)
+		if cancel != nil {
+			cancel()
+		}
+
 		if err != nil {
-			return false, err
-		}
-		last = state
-		if state.Reset {
-			fmt.Fprintln(os.Stderr, "wgcli: the clipboard database was replaced; waiting from its current revision")
-			rev = state.Rev
-			return false, nil
-		}
-		for _, n := range state.Changed {
-			if n.Source == clipSourceCLI && !anySource {
-				continue
+			if errors.Is(err, context.DeadlineExceeded) {
+				return found, last, rev, errWaitTimeout
 			}
-			if search != "" {
-				data, err := base64.StdEncoding.DecodeString(n.Data)
-				if err != nil || !clipMatches(n, string(data), search, scope) {
+			if !isTransient(err) && !isProxyStatus(err) {
+				return found, last, rev, err
+			}
+			if longPoll {
+				longPoll = false
+				fmt.Fprintf(os.Stderr, "wgcli: long polling failed (%v); falling back to %s polling\n", err, waitInterval)
+			}
+		} else if boot {
+			rev, last = state.Rev, state
+		} else if state.Reset {
+			fmt.Fprintln(os.Stderr, "wgcli: the clipboard database was replaced; waiting from its current revision")
+			rev, last = state.Rev, state
+		} else {
+			last = state
+			for _, n := range state.Changed {
+				if n.Source == clipSourceCLI && !anySource {
 					continue
 				}
+				if search != "" {
+					data, derr := base64.StdEncoding.DecodeString(n.Data)
+					if derr != nil || !clipMatches(n, string(data), search, scope) {
+						continue
+					}
+				}
+				found = append(found, n)
 			}
-			found = append(found, n)
+			rev = state.Rev
+			if len(found) > 0 {
+				return found, last, rev, nil
+			}
 		}
-		rev = state.Rev
-		return len(found) > 0, nil
-	})
-	return found, last, rev, err
+
+		gap := waitInterval
+		if longPoll {
+			gap = minLongPollGap
+		}
+		if sleep := gap - time.Since(reqStart); sleep > 0 {
+			if !deadline.IsZero() && time.Now().Add(sleep).After(deadline) {
+				return found, last, rev, errWaitTimeout
+			}
+			time.Sleep(sleep)
+		}
+	}
 }
 
 // fileVersion identifies a version of a file well enough to notice a new
@@ -259,6 +317,11 @@ func filesNamed(entries []listEntry, name string) []listEntry {
 		}
 	}
 	return nil
+}
+
+// addLongPollFlag registers the shared opt-out for the clipboard long poll.
+func addLongPollFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("no-long-poll", false, "don't hold clip/state requests open server-side; poll every 2s instead (env WGCLI_NO_LONG_POLL)")
 }
 
 // durationFlag defines a duration flag that also takes plain seconds.

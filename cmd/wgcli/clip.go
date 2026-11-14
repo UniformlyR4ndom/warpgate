@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -49,16 +50,31 @@ type clipStateResponse struct {
 	Reset   bool           `json:"reset"`
 }
 
-// fetchClipState pulls the notes changed after revision since (0: all).
-func fetchClipState(g *globalFlags, since int64) (*clipStateResponse, error) {
+// clipStateError carries the HTTP status of a non-200 clip/state response, so
+// the long-poll loop can tell a proxy cutting a held request from a real error.
+type clipStateError struct {
+	code   int
+	status string
+	body   string
+}
+
+func (e *clipStateError) Error() string { return fmt.Sprintf("%s: %s", e.status, e.body) }
+
+// fetchClipState pulls the notes changed after revision since (0: all); with
+// wait the server holds the request until a change, bounded by ctx.
+func fetchClipState(ctx context.Context, g *globalFlags, since int64, wait bool) (*clipStateResponse, error) {
 	path := "/api/clip/state?since=" + strconv.FormatInt(since, 10)
 	if _, enabled := g.paramKeys(); enabled {
 		path += "&e=1"
+	}
+	if wait {
+		path += "&wait"
 	}
 	req, err := g.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
+	req = req.WithContext(ctx)
 	resp, err := g.httpClient().Do(req)
 	if err != nil {
 		return nil, err
@@ -70,7 +86,7 @@ func fetchClipState(g *globalFlags, since int64) (*clipStateResponse, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return nil, &clipStateError{resp.StatusCode, resp.Status, strings.TrimSpace(string(body))}
 	}
 	var state clipStateResponse
 	if err := g.decodeJSON(body, &state); err != nil {
@@ -285,7 +301,7 @@ func runClipList(args []string) error {
 		return fmt.Errorf("-scope must be all, title or content")
 	}
 
-	state, err := fetchClipState(g, *since)
+	state, err := fetchClipState(context.Background(), g, *since, false)
 	if err != nil {
 		return err
 	}
@@ -325,7 +341,7 @@ func runClipGet(args []string) error {
 	if *raw && fs.NArg() != 1 {
 		return fmt.Errorf("-raw takes exactly one note id")
 	}
-	state, err := fetchClipState(g, 0)
+	state, err := fetchClipState(context.Background(), g, 0, false)
 	if err != nil {
 		return err
 	}
@@ -445,7 +461,7 @@ func createClipNote(g *globalFlags, fs *flag.FlagSet, nf *clipNoteFlags) (clipNo
 		}
 	}
 
-	before, err := fetchClipState(g, 0)
+	before, err := fetchClipState(context.Background(), g, 0, false)
 	if err != nil {
 		return res, err
 	}
@@ -493,6 +509,7 @@ func runClipAsk(args []string) error {
 	scope := fs.String("scope", "all", "where -search looks: all|title|content (content includes image captions)")
 	anySource := fs.Bool("any-source", false, "also treat wgcli's own notes (source cli) as a reply")
 	replyOut := fs.String("reply-out", "", "on a reply, also write its text to this local file (the newest match if several)")
+	noLongPoll := addLongPollFlag(fs)
 	if err := parseFlags(fs, g, args); err != nil {
 		return err
 	}
@@ -504,7 +521,7 @@ func runClipAsk(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "wgcli: posted note %d; waiting for a reply (timeout %s)...\n", res.id, time.Duration(*timeout))
-	found, last, rev, err := pollClipReply(g, res.before, time.Duration(*timeout), *search, *scope, *anySource)
+	found, last, rev, err := pollClipReply(g, res.before, time.Duration(*timeout), *search, *scope, *anySource, *noLongPoll)
 	if errors.Is(err, errWaitTimeout) {
 		if last != nil {
 			last.Reset = false
