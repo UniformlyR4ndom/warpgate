@@ -5,7 +5,7 @@ End-to-end verification suite for warpgate. Builds the `warpgate` server and `wg
 transforms (`id`, `xor`, `aes-ctr`, `pdf`, `html-b64`) and both transports (HTTP, WebSocket),
 the `/api/sim/*` benchmark/simulation endpoints (plain and chunked upload, both transports, no
 transform), `ul-list`, the upload directory tree (`mkdir`, `upload -dir`, `list`/`download -ul`,
-and their confinement), clipboard CRUD, a `--param-crypt` smoke test (parameter encryption, see
+`ul-delete`, and their confinement), clipboard CRUD, a `--param-crypt` smoke test (parameter encryption, see
 CLAUDE.md's "Parameter Encryption" section), and a handful of edge cases (bad auth, path
 traversal, invalid transform args). Every downloaded/uploaded file is compared byte-for-byte
 against its source; sim transfers are verified via wgcli's own end-to-end SHA-256 check instead,
