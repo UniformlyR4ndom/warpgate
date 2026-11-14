@@ -242,6 +242,25 @@ func runWaitFile(args []string) error {
 		}
 	}
 
+	root := "download directory"
+	if *ul {
+		root = "upload directory"
+	}
+	var desc string
+	switch {
+	case *since > 0 && name != "":
+		desc = fmt.Sprintf("%q modified since %d", name, *since)
+	case *since > 0:
+		desc = fmt.Sprintf("files modified since %d", *since)
+	case name == "":
+		desc = "a new file"
+	case *newOnly:
+		desc = fmt.Sprintf("a newer %q", name)
+	default:
+		desc = fmt.Sprintf("%q", name)
+	}
+	fmt.Fprintf(os.Stderr, "wgcli: waiting for %s in the %s (timeout %s)...\n", desc, root, *timeout)
+
 	var baseline map[string]fileVersion
 	var found []listEntry
 	err := pollUntil(*timeout, func() (bool, error) {

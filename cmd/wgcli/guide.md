@@ -68,6 +68,7 @@ between commands):
 
 ```
 # run in the directory you work in; WGCLI_ROOT confines local files to it
+umask 077                                       # wg.env holds the key; keep it private
 printf "export WGCLI_CONNECT=%s WGCLI_AUTH_KEY=%s WGCLI_ROOT=%s\n" 'wg1…' "'passphrase'" "$PWD" > wg.env
 . ./wg.env && wgcli status    # registers with the IP firewall if needed, checks the key
 # replace the passphrase with the derived key (saves the derivation on every call):
@@ -120,9 +121,9 @@ authenticated request. Run it first, and whenever commands fail unexpectedly. It
 transfer defaults from the `WGCLI_*` variables (transform, backend, the download and upload chunk
 sizes, the WS frame size, parameter encryption), so you can confirm what transfers will use;
 invalid values are reported.
-JSON: `{"url","tls","pinned","registered","uploads","ulFlat","auth":"ok"|"disabled","keyId",
+JSON: `{"url","tls","pinned","reachable","registered","uploads","ulFlat","auth":"ok"|"disabled","keyId",
 "transfer":{"transform","backend","paramCrypt","downloadChunkSize","uploadChunkSize","frameSize","chunkSource","frameSource"}}`.
-`registered` is true when this run registered the IP. `uploadChunkSize` 0 means one request per
+`reachable` is false when a step failed, and then `error` carries the message. `registered` is true when this run registered the IP. `uploadChunkSize` 0 means one request per
 file; `frameSize` 0 means the server's maximum (download) or 1 MiB capped at it (upload); `chunkSource` and
 `frameSource` are `env` or `default`.
 
@@ -262,7 +263,8 @@ needn't know its name; with a file path, that file (`-new`: only a newer version
 one). `-since <unix-time>` counts every file modified from then on as new, including ones that
 arrived before the wait started, and your own uploads: to wait for the operator's file after
 uploading into the same directory yourself, give its path, or a `-since` after your upload. Files appear only when completely uploaded. `-timeout` as in
-`clip wait` (status 2, prints `[]`). JSON: `[{"path","size","mtime","sha256"}]`.
+`clip wait` (status 2, prints `[]`). A stderr line says what it waits for right away, so don't take
+output on stderr for the result. JSON: `[{"path","size","mtime","sha256"}]`.
 
 **Asking the operator for something:**
 - For a reply note, `wgcli clip ask "please paste …"` does it in one step: it posts the note and

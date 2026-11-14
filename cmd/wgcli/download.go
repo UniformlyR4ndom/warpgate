@@ -248,7 +248,7 @@ func printDownloadResult(g *globalFlags, r fileResult, transformName string, ela
 func runDownload(args []string) error {
 	fs := flag.NewFlagSet("download", flag.ContinueOnError)
 	g := addGlobalFlags(fs)
-	out := fs.String("o", "", "local output file; with several paths or -r, the directory receiving them (required)")
+	out := fs.String("o", "", "local output file (required); for one file, an existing directory or a path ending in / receives it under its remote name; with several paths or -r, the directory receiving them")
 	recursive := fs.Bool("r", false, "download directories with their contents")
 	parents := fs.Bool("parents", false, "keep each file's remote directory path under -o (a/x to <o>/a/x), instead of placing every file directly in -o")
 	force := fs.Bool("force", false, "with several paths or -r: also download files that are unchanged locally")
