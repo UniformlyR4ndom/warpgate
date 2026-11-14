@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,11 +26,27 @@ type auditEntry struct {
 	FrameSize  int64  `json:"frameSize,omitempty"`
 }
 
-// writeAudit appends one JSON line describing a transferred file to the audit
-// log, if -audit-log is set. A failure is reported but doesn't fail the
-// already-completed transfer. For a download, remote is the server path and
-// local the saved file; for an upload they are the stored name and the local
-// source.
+// appendAudit stamps an entry with the time and server URL and appends it to
+// the audit log, if -audit-log is set. A failure is reported but doesn't fail
+// the already-completed transfer.
+func (g *globalFlags) appendAudit(e auditEntry) {
+	if g.auditLog == "" {
+		return
+	}
+	e.Time = time.Now().Format(time.RFC3339)
+	e.URL = g.url
+	line, err := json.Marshal(e)
+	if err == nil {
+		err = g.local.appendLine(g.auditLog, append(line, '\n'))
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "wgcli: audit log write failed: %v\n", err)
+	}
+}
+
+// writeAudit logs a transferred file. For a download, remote is the server
+// path and local the saved file; for an upload they are the stored name and
+// the local source.
 func (g *globalFlags) writeAudit(direction string, r fileResult, s xferSettings) {
 	if g.auditLog == "" {
 		return
@@ -37,18 +55,28 @@ func (g *globalFlags) writeAudit(direction string, r fileResult, s xferSettings)
 	if direction == "upload" {
 		remote, local = r.Name, r.Path
 	}
-	line, err := json.Marshal(auditEntry{
-		Time: time.Now().Format(time.RFC3339), Direction: direction, URL: g.url,
-		Remote: remote, Local: local, Bytes: r.Bytes, SHA256: r.SHA256, Verified: r.Verified,
-		Transform: s.Transform, Backend: s.Backend, ParamCrypt: s.ParamCrypt,
+	g.appendAudit(auditEntry{
+		Direction: direction, Remote: remote, Local: local, Bytes: r.Bytes, SHA256: r.SHA256,
+		Verified: r.Verified, Transform: s.Transform, Backend: s.Backend, ParamCrypt: s.ParamCrypt,
 		ChunkSize: s.ChunkSize, FrameSize: s.FrameSize,
 	})
-	if err == nil {
-		err = g.local.appendLine(g.auditLog, append(line, '\n'))
+}
+
+// writeAttachmentAudit logs a clipboard image transfer. The attachment API
+// carries no server hash, so the entry records the local content hash and
+// leaves verified false. Backend is always http; attachments aren't chunked.
+func (g *globalFlags) writeAttachmentAudit(direction, remote, localPath, transformName string) {
+	if g.auditLog == "" {
+		return
 	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "wgcli: audit log write failed: %v\n", err)
+	_, paramCrypt := g.paramKeys()
+	e := auditEntry{Direction: direction, Remote: remote, Local: localPath,
+		Transform: transformName, Backend: "http", ParamCrypt: paramCrypt}
+	if data, err := g.local.ReadFile(localPath); err == nil {
+		sum := sha256.Sum256(data)
+		e.Bytes, e.SHA256 = int64(len(data)), hex.EncodeToString(sum[:])
 	}
+	g.appendAudit(e)
 }
 
 // appendLine appends data to name (creating it and any parent directories),

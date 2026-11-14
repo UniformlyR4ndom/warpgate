@@ -189,6 +189,7 @@ func runClipAttach(args []string) error {
 	if err != nil {
 		return err
 	}
+	g.writeAttachmentAudit("upload", fmt.Sprintf("attachment %d (note %d)", meta.ID, noteID), fs.Arg(1), *transformName)
 	g.report(meta, "attached image %d to note %d", meta.ID, noteID)
 	return nil
 }
@@ -222,6 +223,7 @@ func runClipGetAttachment(args []string) error {
 	if err := getClipAttachment(g, id, *out, *transformName, targs, t); err != nil {
 		return err
 	}
+	g.writeAttachmentAudit("download", fmt.Sprintf("attachment %d", id), *out, *transformName)
 	var size int64
 	if fi, err := g.local.Stat(*out); err == nil {
 		size = fi.Size()

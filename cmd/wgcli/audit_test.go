@@ -1,9 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,5 +88,68 @@ func TestAuditLogOffByDefault(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 { // only out.bin, no audit file
 		t.Fatalf("unexpected files with no -audit-log: %v", entries)
+	}
+}
+
+func readAuditLines(t *testing.T, path string) []auditEntry {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []auditEntry
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var e auditEntry
+		if err := json.Unmarshal([]byte(l), &e); err != nil {
+			t.Fatalf("bad audit line %q: %v", l, err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func TestAuditLogAttachments(t *testing.T) {
+	img := []byte("\x89PNG not-really-an-image-but-fine-for-the-client")
+	want := sha256.Sum256(img)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/clip/attachment/download":
+			_, _ = w.Write(img)
+		case "/api/clip/attachment":
+			_, _ = w.Write([]byte(`{"id":7,"mime":"image/png","size":48,"caption":""}`))
+		default:
+			http.Error(w, "unexpected", http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	audit := filepath.Join(dir, "a.jsonl")
+
+	if err := runClipGetAttachment([]string{"-url", ts.URL, "-audit-log", audit,
+		"-o", filepath.Join(dir, "got.png"), "7"}); err != nil {
+		t.Fatalf("get-attachment: %v", err)
+	}
+	src := filepath.Join(dir, "pic.png")
+	if err := os.WriteFile(src, img, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runClipAttach([]string{"-url", ts.URL, "-audit-log", audit, "3", src}); err != nil {
+		t.Fatalf("attach: %v", err)
+	}
+
+	lines := readAuditLines(t, audit)
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 audit lines, got %d", len(lines))
+	}
+	dl, ul := lines[0], lines[1]
+	wantHex := hex.EncodeToString(want[:])
+	if dl.Direction != "download" || dl.Verified || dl.SHA256 != wantHex || dl.Transform != "id" {
+		t.Errorf("download entry wrong: %+v", dl)
+	}
+	if ul.Direction != "upload" || ul.Verified || ul.SHA256 != wantHex || ul.Bytes != int64(len(img)) {
+		t.Errorf("upload entry wrong: %+v", ul)
+	}
+	if dl.Backend != "http" || ul.Backend != "http" {
+		t.Errorf("attachments should log backend http: %+v %+v", dl, ul)
 	}
 }
