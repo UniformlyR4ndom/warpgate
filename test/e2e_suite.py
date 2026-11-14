@@ -894,6 +894,25 @@ def run_ul_tree_tests(wgcli_bin: Path, base_url: str, auth_key: str, root_dir: P
         for backend in ("http", "ws"):
             p = run_cli(wgcli_bin, ["download", *g, "-ul", "--backend", backend, "-o", os.devnull, path])
             check(f"download -ul {path} rejected ({why}, {backend})", p, expect_ok=False)
+
+    # ul-delete: refusals, confinement, then the empty-dir and file happy paths.
+    for path, why in (("tree/a/b", "non-empty dir"), ("tree/a/b/nope.bin", "missing"),
+                      (f"../root/{sample_file}", "traversal"), (".warpgate-tmp", "reserved name")):
+        check(f"ul-delete {path} rejected ({why})", run_cli(wgcli_bin, ["ul-delete", *g, path]), expect_ok=False)
+    results.append(TestResult("ul-delete left the -root file intact",
+                              (root_dir / sample_file).exists(), str(root_dir / sample_file)))
+
+    empty_dir = upload_dir / "tree" / "a" / "b" / "c"
+    if check("ul-delete empty dir tree/a/b/c", run_cli(wgcli_bin, ["ul-delete", *g, "tree/a/b/c"]), expect_ok=True):
+        results.append(TestResult("ul-delete removed the empty dir", not empty_dir.exists(), str(empty_dir)))
+
+    del_file = upload_dir / "tree" / "a" / "b" / "tree-0.bin"
+    if del_file.exists() and check("ul-delete file tree/a/b/tree-0.bin",
+                                   run_cli(wgcli_bin, ["ul-delete", *g, "tree/a/b/tree-0.bin"]), expect_ok=True):
+        ls = run_cli(wgcli_bin, ["list", *g, "-ul", "tree/a/b"])
+        results.append(TestResult("ul-delete removed the file",
+                                  not del_file.exists() and "tree-0.bin" not in ls.stdout,
+                                  str(del_file) + "\n" + ls.stdout))
     return results
 
 
