@@ -731,6 +731,10 @@ setting has a short `title` tooltip on its label and input that doesn't restate 
   matches title, text and captions case-insensitively; hits render as `<span class="clip-hl">` text
   children — note content comes from untrusted machines.
 - ✕ deletes, with optional confirmation.
+- **Note actions**: download/copy/edit and the timestamp in the footer, ✕ in the header; a note taller
+  than 20 text lines on screen (`isTallNote`, a `ResizeObserver`) repeats copy/edit in the header.
+  Right-click opens the app menu (`ClipMenu`: Copy, Edit, Delete; `state.clipMenu`), except with
+  Shift, on images and form fields, or with a text selection in the note.
 
 ### Outbox (push to clipboard from local scripts)
 

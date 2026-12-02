@@ -60,6 +60,7 @@ export const state = deepSignal({
   clipImages: {},
   clipLightbox: null,
   clipLightboxZoom: false,
+  clipMenu: null,
   pendingAttachments: [],
   clipRemovedAttachments: [],
   clipCaptionEdits: {},

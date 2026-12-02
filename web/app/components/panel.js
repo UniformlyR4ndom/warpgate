@@ -62,7 +62,7 @@ export function Panel() {
   var extActive = !!extNorm;
   useEffect(() => {
     function onKey(e) {
-      if (e.key !== 'Escape' || e.defaultPrevented || state.clipLightbox || state.outbox.showScript) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || state.clipLightbox || state.clipMenu || state.outbox.showScript) return;
       // Esc in a field outside the panel belongs to that field.
       if (e.target.closest('input, textarea, select') && !e.target.closest('.panel')) return;
       settings.panel.open = false;

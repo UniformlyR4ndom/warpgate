@@ -1,5 +1,5 @@
 import { html, text, sel } from './html.js';
-import { useRef, useEffect } from '../vendor/hooks.module.js';
+import { useRef, useEffect, useLayoutEffect, useState } from '../vendor/hooks.module.js';
 import { state, settings, clipSearchScopes } from '../store.js';
 import { formatTS, saveURL } from '../lib/util.js';
 import { visibleClipItems, submitClip, canSubmitClip, resetClipDraft, editClip, deleteClip, copyClip, downloadClip,
@@ -7,6 +7,10 @@ import { visibleClipItems, submitClip, canSubmitClip, resetClipDraft, editClip, 
          isAttachmentRemoved, toggleRemoveAttachment, downloadAttachment } from '../lib/clipboard.js';
 
 const DOWNLOAD_ICON = html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+
+const COPY_ICON = html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+
+const EDIT_ICON = html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>`;
 
 const ROBOT_ICON = html`<svg class="clip-source-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="14" rx="2"></rect><path d="M8 6V3M16 6V3"></path><rect x="7.5" y="10" width="3" height="3" fill="currentColor" stroke="none"></rect><rect x="13.5" y="10" width="3" height="3" fill="currentColor" stroke="none"></rect><path d="M9 16.5h6"></path></svg>`;
 
@@ -101,20 +105,55 @@ function Thumb(props) {
     </div>`;
 }
 
+// A note taller than this many text lines also gets its buttons at the top.
+const TALL_NOTE_LINES = 20;
+
+function isTallNote(el) {
+  var cs = getComputedStyle(el.querySelector('.clip-text'));
+  var lineHeight = parseFloat(cs.lineHeight) || 1.2 * parseFloat(cs.fontSize);
+  return el.offsetHeight > TALL_NOTE_LINES * lineHeight;
+}
+
+// The browser's own menu stays available for a text selection in the note,
+// images and form fields, and with Shift.
+function wantsNativeMenu(e) {
+  if (e.shiftKey || e.target.closest('img, input, textarea')) return true;
+  var sel = window.getSelection();
+  return !!sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode);
+}
+
 function Note(props) {
   var v = props.v;
   var item = v.item;
   var atts = item.attachments || [];
+  var ref = useRef(null);
+  var [tall, setTall] = useState(false);
+  useEffect(() => {
+    var el = ref.current;
+    var ro = new ResizeObserver(() => setTall(isTallNote(el)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  function onContextMenu(e) {
+    if (wantsNativeMenu(e)) return;
+    e.preventDefault();
+    state.clipMenu = { id: item.id, x: e.clientX, y: e.clientY };
+  }
   return html`
-    <div class="clip-item">
+    <div class="clip-item" ref=${ref} onContextMenu=${onContextMenu}>
       <div class="clip-meta">
         <span class="clip-head">
           ${item.source === 'outbox' && html`<span class="clip-source" title="Pushed via outbox by a local script">⇪</span>`}
           ${item.source === 'cli' && html`<span class="clip-source" title="Created via wgcli (e.g. by an agent)">${ROBOT_ICON}</span>`}
           ${item.title && html`<span class="clip-title"><${Segments} segs=${v.title} /></span>`}
-          <span class="clip-ts">${formatTS(item.ts)}</span>
         </span>
-        <button class="clip-delete" onClick=${() => deleteClip(item.id)} title="Delete">✕</button>
+        <span class="clip-top-actions">
+          ${tall && html`
+            <button class="clip-action" onClick=${() => copyClip(item.data)} title="Copy to clipboard">${COPY_ICON}</button>
+            <button class="clip-action" onClick=${() => props.onEdit(item)} title="Edit note"
+                    disabled=${state.clipSubmitting}>${EDIT_ICON}</button>`}
+          <button class="clip-delete" onClick=${() => deleteClip(item.id)} title="Delete">✕</button>
+        </span>
       </div>
       <div class="clip-text"><${Segments} segs=${v.body} /></div>
       ${atts.length > 0 && html`
@@ -123,16 +162,11 @@ function Note(props) {
                                     editing=${state.clipEditId === item.id} />`)}
         </div>`}
       <div class="clip-footer">
-        <button class="clip-action" onClick=${() => downloadClip(item)} title="Download note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-        </button>
-        <button class="clip-action" onClick=${() => copyClip(item.data)} title="Copy to clipboard">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-        </button>
+        <span class="clip-ts">${formatTS(item.ts)}</span>
+        <button class="clip-action" onClick=${() => downloadClip(item)} title="Download note">${DOWNLOAD_ICON}</button>
+        <button class="clip-action" onClick=${() => copyClip(item.data)} title="Copy to clipboard">${COPY_ICON}</button>
         <button class="clip-action" onClick=${() => props.onEdit(item)} title="Edit note"
-                disabled=${state.clipSubmitting}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
-        </button>
+                disabled=${state.clipSubmitting}>${EDIT_ICON}</button>
       </div>
     </div>`;
 }
@@ -158,6 +192,44 @@ function Lightbox() {
     </div>`;
 }
 
+function ClipMenu(props) {
+  var ref = useRef(null);
+  var menu = state.clipMenu;
+  var item = state.clipItems.find((it) => it.id === menu.id);
+  useLayoutEffect(() => {
+    var el = ref.current;
+    if (!el) return;
+    el.style.left = Math.max(0, Math.min(menu.x, window.innerWidth - el.offsetWidth - 4)) + 'px';
+    el.style.top = Math.max(0, Math.min(menu.y, window.innerHeight - el.offsetHeight - 4)) + 'px';
+    el.querySelector('button').focus();
+  }, [menu]);
+  useEffect(() => {
+    function close() { state.clipMenu = null; }
+    function onDown(e) { if (!ref.current || !ref.current.contains(e.target)) close(); }
+    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, []);
+  if (!item) return null;
+  function run(fn) { return () => { state.clipMenu = null; fn(); }; }
+  return html`
+    <div class="clip-menu" role="menu" ref=${ref} onContextMenu=${(e) => e.preventDefault()}>
+      <button role="menuitem" onClick=${run(() => copyClip(item.data))}>${COPY_ICON}Copy</button>
+      <button role="menuitem" onClick=${run(() => props.onEdit(item))} disabled=${state.clipSubmitting}>${EDIT_ICON}Edit</button>
+      <button role="menuitem" class="clip-menu-delete" onClick=${run(() => deleteClip(item.id))}><span class="clip-menu-x">✕</span>Delete</button>
+    </div>`;
+}
+
 export function ClipboardTab() {
   var textareaRef = useRef(null);
   var visible = visibleClipItems();
@@ -176,5 +248,6 @@ export function ClipboardTab() {
         ${state.clipItems.length > 0 && visible.length === 0 && html`<div class="upload-empty">No notes match.</div>`}
       </div>
       ${state.clipLightbox && html`<${Lightbox} />`}
+      ${state.clipMenu && html`<${ClipMenu} onEdit=${onEdit} />`}
     </div>`;
 }
