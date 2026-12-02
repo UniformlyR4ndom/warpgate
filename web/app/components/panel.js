@@ -13,6 +13,7 @@ const TIP = {
   reasmFSA: "Save one verified file, written to disk as chunks arrive (File System Access), instead of each chunk as a separate file.",
   reasmBlob: "Save one verified file, collected in the browser's blob storage and saved at the end, instead of each chunk as a separate file. Very large files can exceed the browser's limit.",
   ulchunk: "Split a file upload into multiple sequential requests instead of one, useful for very large files or flaky connections. HTTP POST backend only.",
+  ulform: "Send uploads as ordinary form submissions (many text fields, no file part) instead of a file upload, so content-inspecting proxies see a form POST. Larger files are split across several submissions automatically. HTTP POST backend only.",
   ulsize: "Size of each uploaded chunk, in megabytes (at most 250).",
   auto: "Reload the current tab's list every second.",
   confirm: "Ask for confirmation before deleting a clipboard note or an uploaded file.",
@@ -99,6 +100,7 @@ export function Panel() {
                   <label title=${TIP.ulsize}>Chunk size (MB)</label>
                   <input type="number" ...${num(settings.uploadChunking, 'chunkSizeMB')} min="1" max="250" title=${TIP.ulsize} />
                 </div>`}
+                <label class="auto-label" title=${TIP.ulform}><input type="checkbox" ...${check(settings, 'uploadForm')} /> Disguise as form submission</label>
               </div>` : html`<div class="upload-empty">Chunked upload is only available on the HTTP POST backend.</div>`}
             </div>`}
           <//>

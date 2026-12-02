@@ -78,6 +78,46 @@ await test('an empty file is one verified request', async () => {
   assert.equal(mock.count('/api/files/upload'), 1);
 });
 
+// Form-field mode: no file part, data reassembled from f1..fN value fields.
+function formServer(seen) {
+  let received = [];
+  mock.reset(async function(url, opts) {
+    if (!url.endsWith('/api/files/upload')) return ok([]);
+    assert.equal(opts.body.get('file'), null, 'form mode sends no file part');
+    const spec = JSON.parse(opts.body.get('m'));
+    const fields = [...opts.body.entries()].filter(([k]) => /^f[1-9][0-9]*$/.test(k));
+    if (seen) { seen.counts.push(fields.length); for (const [, v] of fields) seen.lens.push(v.length); }
+    assert.ok(fields.length <= 512, 'field count ' + fields.length + ' > 512');
+    assert.ok(fields.every(([, v]) => v.length <= 1000), 'a field exceeds 1000 chars');
+    fields.sort((a, b) => parseInt(a[0].slice(1), 10) - parseInt(b[0].slice(1), 10));
+    const raw = Buffer.from(fields.map(([, v]) => v).join(''), 'base64url');
+    const t = Object.assign(tx(spec.transform), { xor: { key: (spec.args || {}).key }, aesCtr: spec.args || {} });
+    received.push(await decrypt(t, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), null, (spec.args || {}).key));
+    if (spec['ul-done'] === false) return ok({ 'continuation-key': 'k' + received.length });
+    const all = Buffer.concat(received.map((r) => Buffer.from(r)));
+    received = [];
+    return ok({ sha256: hex(all), name: spec.filename });
+  });
+}
+
+const formContent = new Uint8Array(700000).map((_, i) => (i * 13 + (i >> 9)) & 0xff);
+for (const type of ['id', 'xor', 'aes-ctr', 'html-b64']) {
+  await test(type + ' form mode: no file part, fields bounded, verified', async () => {
+    const seen = { counts: [], lens: [] };
+    formServer(seen);
+    settings.backend = 'http';
+    settings.uploadChunking.enabled = false;
+    settings.uploadForm = true;
+    try {
+      assert.deepEqual(await upload(type, trackedFile(formContent, 'f.bin')), ['"f.bin" uploaded (verified)']);
+      assert.ok(seen.counts.length >= 2, 'a 700 KB file should auto-split into several form submissions');
+      assert.ok(Math.min(...seen.lens) < Math.max(...seen.lens), 'field lengths should vary');
+    } finally {
+      settings.uploadForm = false;
+    }
+  });
+}
+
 // WS: collects frames, decodes them as one piece at done, like the server.
 function wsServer(frames) {
   mock.wsOpen = async function() {

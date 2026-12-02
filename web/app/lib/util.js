@@ -54,6 +54,20 @@ export function base64ToText(b64) {
   return new TextDecoder().decode(binaryStringToBytes(atob(b64)));
 }
 
+export function bytesToBase64url(bytes) {
+  return btoa(bytesToBinaryString(bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Form-field upload mode constants; kept in step with formfields.go and
+// cmd/wgcli. One POST carries at most FORM_MAX_FIELDS fields of base64url, so
+// its transform output can't exceed FORM_POST_BYTES_MAX.
+export var FORM_FIELD_MIN = 100;
+export var FORM_FIELD_MAX = 1000;
+export var FORM_MAX_FIELDS = 512;
+// Half the hard ceiling, so field lengths keep their spread; the splitter
+// still guarantees at most FORM_MAX_FIELDS fields for a chunk this size.
+export var FORM_POST_BYTES_MAX = Math.floor(FORM_MAX_FIELDS * FORM_FIELD_MAX / 2 * 3 / 4);
+
 export function padIndex(i) {
   return ('000' + i).slice(-3);
 }

@@ -9,7 +9,8 @@ import { encodeBytesForUpload, uploadFilename, snapshotTransform, buildTransform
          transformBuffers, requestLimitError, newStreamCodec } from './transform.js';
 import { addTransfer, removeTransfer, makeTransferProgress, updateIfChanged } from './transfers.js';
 import { addToast } from './notices.js';
-import { chunkBytesFromMB, REQUEST_LIMIT_BYTES } from './util.js';
+import { chunkBytesFromMB, REQUEST_LIMIT_BYTES, bytesToBase64url,
+         FORM_FIELD_MIN, FORM_FIELD_MAX, FORM_MAX_FIELDS, FORM_POST_BYTES_MAX } from './util.js';
 
 export async function loadUploadDir() {
   try {
@@ -79,7 +80,8 @@ export async function uploadFiles(files) {
   var dir = state.ulFlat ? '' : state.browse.ul.segments.join('/');
   var tx = snapshotTransform();
   var backend = settings.backend;
-  var whole = backend === 'ws' || !settings.uploadChunking.enabled;
+  var formMode = backend !== 'ws' && settings.uploadForm;
+  var whole = backend === 'ws' || (!settings.uploadChunking.enabled && !formMode);
   var promises = Array.from(files).map(async function(file) {
     if (whole && transformBuffers(tx.type) && file.size > REQUEST_LIMIT_BYTES) {
       addToast(false, requestLimitError(file.name, tx.type, 'turn on upload chunking (HTTP backend)'));
@@ -130,6 +132,72 @@ function uploadForm(spec, encrypted, data, name) {
   return fd;
 }
 
+// fieldForm packages one chunk as a form submission: the metadata string in
+// field m, the base64url data split across f1..fN of random length. Every
+// part is a string value (not a Blob), so none carries a filename and the
+// request has no file part to mark it as an upload.
+function fieldForm(spec, b64) {
+  var fd = new FormData();
+  fd.append('m', spec);
+  var pos = 0, n = 1;
+  while (pos < b64.length) {
+    // lo rises above FORM_FIELD_MIN once the chars left would not fit in the
+    // remaining field slots at FORM_FIELD_MAX each, keeping n <= FORM_MAX_FIELDS.
+    var remaining = b64.length - pos;
+    var slots = FORM_MAX_FIELDS - (n - 1);
+    var lo = Math.max(FORM_FIELD_MIN, remaining - (slots - 1) * FORM_FIELD_MAX);
+    var hi = Math.min(FORM_FIELD_MAX, remaining);
+    if (lo > hi) lo = hi;
+    var len = lo + Math.floor(Math.random() * (hi - lo + 1));
+    fd.append('f' + n, b64.slice(pos, pos + len));
+    pos += len;
+    n++;
+  }
+  if (n === 1) fd.append('f1', '');
+  return fd;
+}
+
+// uploadFileHTTPForm uploads over form-field mode. Each POST is one "form
+// submission", so the per-POST payload is capped (FORM_POST_BYTES_MAX) and a
+// larger file is chunked even when upload chunking is off.
+async function uploadFileHTTPForm(tx, file, dir, onProgress, hasher) {
+  var chunkSize = FORM_POST_BYTES_MAX;
+  if (settings.uploadChunking.enabled) {
+    chunkSize = Math.min(chunkBytesFromMB(settings.uploadChunking.chunkSizeMB, 100), FORM_POST_BYTES_MAX);
+  }
+  var encrypted = paramEncryptEnabled();
+
+  var continuationKey = '';
+  var serverHash = '';
+  var offset = 0;
+  var done   = false;
+  while (!done) {
+    var end = Math.min(offset + chunkSize, file.size);
+    done    = end >= file.size;
+
+    var result = await encodeRange(tx, file, offset, end, hasher);
+    var b64 = bytesToBase64url(new Uint8Array(await result.data.arrayBuffer()));
+    var spec = encodeBody(withDir({
+      transform: tx.type,
+      args: result.args,
+      filename: file.name,
+      'continuation-key': continuationKey,
+      'ul-done': done,
+    }, dir));
+    var res = await apiFetch(API_BASE + '/api/files/upload', {
+      method: 'POST', headers: authHeaders(), body: fieldForm(spec, b64),
+    });
+    assertOk(res);
+    var data = await decodeResponseJSON(res, encrypted);
+    continuationKey = data['continuation-key'] || '';
+    if (done) serverHash = data.sha256 || '';
+
+    if (onProgress) onProgress(end - offset);
+    offset = end;
+  }
+  return serverHash;
+}
+
 var READ_BYTES = 8 * 1024 * 1024;
 
 // Reads blob in slices of at most size bytes, hashing each into hasher before
@@ -165,6 +233,7 @@ async function encodeRange(tx, file, start, end, hasher) {
 // A single-request HTTP upload has no progress event (fetch doesn't expose
 // upload streaming), so onProgress only fires on the chunked path.
 async function uploadFileHTTP(tx, file, dir, onProgress, hasher) {
+  if (settings.uploadForm) { return uploadFileHTTPForm(tx, file, dir, onProgress, hasher); }
   if (settings.uploadChunking.enabled) { return uploadFileHTTPChunked(tx, file, dir, onProgress, hasher); }
 
   var encrypted = paramEncryptEnabled();

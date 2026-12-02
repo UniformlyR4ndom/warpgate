@@ -93,6 +93,10 @@ Confidentiality is provided only by TLS, and only as far as no proxy intercepts 
 - Transforms that hold their input in memory (`pdf`, `html-b64`) take at most 256 MiB of plaintext
   per request, chunk or WS upload (`413`), checked before the data is read into memory; the
   streaming transforms are unlimited.
+- Form-field upload mode spreads a chunk across value fields `f1..fN` with no `file` part, to look
+  like a form submission. Value parts are held in memory, but Go's multipart parser bounds them
+  (≈ 42 MiB and 1000 parts for the 32 MiB parse budget), and the client packs each request well
+  under that, so the mode adds no unbounded allocation.
 - The server refuses to start if the database, certificate or key lies inside a served root.
   `-db` must be a plain path: SQLite URI syntax (`file:`) and `?` options are rejected, since the
   driver would open a different file than the one checked.
@@ -116,6 +120,7 @@ Confidentiality is provided only by TLS, and only as far as no proxy intercepts 
 | Risk | Why it is accepted |
 |------|--------------------|
 | No size limits or quotas on uploads, clipboard notes or attachments in total, no cap on concurrent transfers or on held clipboard polls (`wait`, up to 25 s each) | Authenticated clients are trusted, and large transfers are the point of the tool. Use a dedicated, quota-limited filesystem if this matters for a deployment. |
+| Form-field upload mode is evasion, not confidentiality, and a `multipart/form-data` POST with no file part is itself a weak heuristic a proxy could flag | Content confidentiality still comes from the chosen transform and TLS; the mode only changes the request's shape. A proxy keying on "multipart without a filename" would need a deliberate rule, and the sensible pairings (`xor`/`aes-ctr`) keep the payload opaque regardless. |
 | A small compressed PDF upload can expand to a large file and allocate several times that in memory before size checks apply (the 256 MiB per-request limit of buffering transforms bounds the PDF received, not what it decompresses to) | Requires authentication. Memory use scales with the expanded size, much like uploading a large plain file. Bounding it would require isolating or patching the PDF library. |
 | The auth token is a replayable bearer credential; requests with unencrypted parameters are always accepted | Accepted for simplicity. Use TLS, and the IP firewall or mutual TLS, where capture is a concern. |
 | A captured token or encrypted request allows offline passphrase guessing | Each guess costs a 128 MiB scrypt run. Only a PAKE would prevent it, at the cost of heavy dependencies. Use a strong passphrase where capture is a concern. |

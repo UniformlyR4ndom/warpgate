@@ -1033,6 +1033,20 @@ def main() -> int:
                     results.append(r)
 
         print()
+        print("form-field upload mode (-upload-form; HTTP only, auto-chunks larger files):")
+        for label, size in sizes:
+            transforms = small_transforms if size <= threshold else large_transforms
+            for t in ("id", "aes-ctr") if "aes-ctr" in transforms else transforms[:1]:
+                r = run_upload_test(wgcli_bin, base_url, auth_key, root_dir, upload_dir, label, size, t, "http",
+                                    cli_extra=["-upload-form"], tag="form")
+                print_result(r)
+                results.append(r)
+        r = run_upload_test(wgcli_bin, base_url, auth_key, root_dir, upload_dir, sizes[0][0], sizes[0][1], "aes-ctr", "http",
+                            param_crypt=True, cli_extra=["-upload-form"], tag="form")
+        print_result(r)
+        results.append(r)
+
+        print()
         print("wire-level disguise checks (raw transform output, bypassing wgcli's own decode):")
         for r in run_disguise_tests(base_url, auth_key, root_dir, sizes[0][0]):
             print_result(r)

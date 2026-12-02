@@ -625,13 +625,27 @@ paths:
         control parameters) instead of plain JSON; the server auto-detects which was sent. The
         `file` part is never encrypted this way. Not modeled separately here — see CLAUDE.md's
         "Parameter Encryption" section.
+
+        **Form-field mode** is an alternative request shape that looks like an ordinary form
+        submission rather than a file upload (HTTP only). It carries no `file` part — instead a
+        value field **`m`** holds the same JSON the `transform` part would (plus a `"filename"`
+        key, since there is no file part to name the target), and the encoded data is base64url
+        (unpadded) and spread across value fields **`f1`, `f2`, … `fN`** of varying length. The
+        server concatenates them by numeric index, decodes, and runs the same (chunked) upload
+        logic; `m` follows the same param-encryption rules as `transform`, the `fN` fields are
+        never encrypted. The server selects this mode when the request has an `m` field and no
+        `file` part. Because one request holds a bounded number of fields, a larger file is split
+        across several form submissions automatically, via the same `continuation-key` protocol.
+        See CLAUDE.md's "Uploads" section for the field-count and size bounds.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               type: object
-              required: [file]
+              description: |
+                Legacy shape: a `file` part plus an optional `transform` part. Form-field mode
+                instead sends an `m` value field and `f1..fN` value fields and no `file` part.
               properties:
                 transform:
                   type: string
@@ -646,6 +660,18 @@ paths:
                   description: |
                     Encoded (chunk of) file data. The multipart filename becomes the stored
                     filename.
+                m:
+                  type: string
+                  description: |
+                    Form-field mode only: the transform/chunking spec as a value field (no
+                    filename), with a `"filename"` key naming the target. Same JSON or encrypted
+                    base64 as the `transform` part.
+                  example: '{"transform":"xor","args":{"key":"deadbeefcafe1234"},"filename":"report.bin","ul-done":true}'
+                "f1":
+                  type: string
+                  description: |
+                    Form-field mode only: the first of the `f1..fN` value fields whose
+                    concatenation (in numeric order) is the base64url-encoded chunk data.
       responses:
         "201":
           description: |

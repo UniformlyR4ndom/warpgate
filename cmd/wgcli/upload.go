@@ -3,18 +3,22 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"warpgate/internal/formfields"
 	"warpgate/internal/transform"
 )
 
@@ -118,7 +122,7 @@ func uploadFile(g *globalFlags, o xferOpts, localPath, dir, name string) (fileRe
 	var res uploadResult
 	var sum string
 	var err error
-	if transform.Buffers(o.transformer) && (o.ws || o.chunkSize == 0) {
+	if transform.Buffers(o.transformer) && !o.formMode && (o.ws || o.chunkSize == 0) {
 		if fi, statErr := g.local.Stat(localPath); statErr == nil && fi.Size() > transform.MaxBufferedPlain {
 			return fileResult{}, fmt.Errorf("%s: transform %q handles at most %d bytes per request; use --chunk-size (http backend)", localPath, o.transformName, transform.MaxBufferedPlain)
 		}
@@ -126,6 +130,8 @@ func uploadFile(g *globalFlags, o xferOpts, localPath, dir, name string) (fileRe
 	switch {
 	case o.ws:
 		res, sum, err = uploadWS(g, o, localPath, dir, name)
+	case o.formMode:
+		res, sum, err = uploadHTTPForm(g, o, localPath, dir, name)
 	case o.chunkSize > 0:
 		res, sum, err = uploadHTTPChunked(g, o, localPath, dir, name)
 	default:
@@ -236,6 +242,141 @@ func uploadHTTPChunked(g *globalFlags, o xferOpts, localPath, dir, name string) 
 	return res, hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// postUploadFields sends one form-field-mode request: the metadata in field
+// m, the chunk's transform output base64url-split across f1..fN of random
+// length, no file part. See "Uploads" in CLAUDE.md.
+func postUploadFields(g *globalFlags, chunkData io.Reader, dir, name, transformName string, transformArgs json.RawMessage, continuationKey string, done bool) (uploadResult, error) {
+	encoded, err := io.ReadAll(chunkData)
+	if err != nil {
+		return uploadResult{}, fmt.Errorf("reading encoded chunk: %w", err)
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+
+	spec, err := g.encodeBody(struct {
+		Transform       string          `json:"transform"`
+		Args            json.RawMessage `json:"args,omitempty"`
+		Dir             string          `json:"dir,omitempty"`
+		Filename        string          `json:"filename"`
+		ContinuationKey string          `json:"continuation-key,omitempty"`
+		Done            bool            `json:"ul-done"`
+	}{transformName, transformArgs, dir, name, continuationKey, done})
+	if err != nil {
+		return uploadResult{}, err
+	}
+	if err := mw.WriteField(formfields.MetaField, string(spec)); err != nil {
+		return uploadResult{}, err
+	}
+
+	b64 := base64.RawURLEncoding.EncodeToString(encoded)
+	field, pos := 1, 0
+	for pos < len(b64) {
+		// lo rises above FieldMin once the chars left would not fit in the
+		// remaining field slots at FieldMax each, keeping the count <= MaxFields.
+		remaining := len(b64) - pos
+		slots := formfields.MaxFields - (field - 1)
+		lo := formfields.FieldMin
+		if need := remaining - (slots-1)*formfields.FieldMax; need > lo {
+			lo = need
+		}
+		hi := min(formfields.FieldMax, remaining)
+		if lo > hi {
+			lo = hi
+		}
+		length := lo + rand.IntN(hi-lo+1)
+		if err := mw.WriteField(formfields.FieldPrefix+strconv.Itoa(field), b64[pos:pos+length]); err != nil {
+			return uploadResult{}, err
+		}
+		pos, field = pos+length, field+1
+	}
+	if field == 1 {
+		if err := mw.WriteField(formfields.FieldPrefix+"1", ""); err != nil {
+			return uploadResult{}, err
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return uploadResult{}, err
+	}
+
+	req, err := g.newRequest(http.MethodPost, "/api/files/upload", &body)
+	if err != nil {
+		return uploadResult{}, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	resp, err := g.httpClient().Do(req)
+	if err != nil {
+		return uploadResult{}, err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return uploadResult{}, err
+	}
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return uploadResult{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(respBody)))
+	}
+	var result uploadResult
+	if err := g.decodeJSON(respBody, &result); err != nil {
+		return uploadResult{}, err
+	}
+	return result, nil
+}
+
+// uploadHTTPForm uploads in form-field mode, splitting localPath into chunks
+// that each fit one form submission (formfields.PostBytesMax, further limited
+// by --chunk-size when smaller) and sending them via the continuation-key
+// protocol.
+func uploadHTTPForm(g *globalFlags, o xferOpts, localPath, dir, name string) (uploadResult, string, error) {
+	info, err := g.local.Stat(localPath)
+	if err != nil {
+		return uploadResult{}, "", err
+	}
+	size := info.Size()
+
+	chunkSize := formfields.PostBytesMax()
+	if o.chunkSize > 0 && o.chunkSize < chunkSize {
+		chunkSize = o.chunkSize
+	}
+
+	f, err := g.local.Open(localPath)
+	if err != nil {
+		return uploadResult{}, "", err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	src := io.TeeReader(f, h)
+	var transferred int64
+	var res uploadResult
+	for {
+		reqSize := chunkSize
+		if remaining := size - transferred; reqSize > remaining {
+			reqSize = remaining
+		}
+		done := transferred+reqSize >= size
+
+		chunk := &exactReader{r: src, want: reqSize}
+		encoded, err := o.transformer.Transform(chunk)
+		if err != nil {
+			return uploadResult{}, "", fmt.Errorf("encoding chunk at offset %d: %w", transferred, err)
+		}
+
+		res, err = postUploadFields(g, encoded, dir, name, o.transformName, o.transformArgs, res.ContinuationKey, done)
+		if err != nil {
+			return uploadResult{}, "", fmt.Errorf("uploading chunk at offset %d: %w", transferred, err)
+		}
+
+		transferred += reqSize
+		if done {
+			break
+		}
+	}
+	return res, hex.EncodeToString(h.Sum(nil)), nil
+}
+
 func uploadWS(g *globalFlags, o xferOpts, localPath, dir, name string) (uploadResult, string, error) {
 	fail := func(err error) (uploadResult, string, error) { return uploadResult{}, "", err }
 	inFile, err := g.local.Open(localPath)
@@ -306,6 +447,7 @@ func runUpload(args []string) error {
 	backend := fs.String("backend", "http", "transport: http|ws")
 	frameSize := sizeFlag(fs, "frame-size", 0, "WS frame size in bytes (ws backend only; 0 = 1 MiB or the server ceiling if lower)")
 	chunkSize := sizeFlag(fs, "chunk-size", 0, "chunk size in bytes for chunked upload via the continuation-key protocol (0 = one-shot; http backend only)")
+	uploadForm := fs.Bool("upload-form", false, "disguise the upload as a form submission: many text fields, no file part (http backend only; large files are split across several submissions automatically)")
 	if err := parseFlags(fs, g, args); err != nil {
 		return err
 	}
@@ -329,6 +471,9 @@ func runUpload(args []string) error {
 	if *chunkSize > 0 && *backend != "http" {
 		return fmt.Errorf("--chunk-size requires --backend=http (no WS equivalent of chunked upload)")
 	}
+	if *uploadForm && *backend != "http" {
+		return fmt.Errorf("--upload-form requires --backend=http")
+	}
 
 	// Uploads are never sent password-protected (matching the frontend's
 	// pdf-lib limitation: it can't produce encrypted PDFs either), so no
@@ -346,7 +491,7 @@ func runUpload(args []string) error {
 	}
 	o := xferOpts{
 		transformName: *transformName, transformArgs: transformArgs, transformer: transformer,
-		chunkSize: *chunkSize, frameSize: *frameSize, ws: *backend == "ws",
+		chunkSize: *chunkSize, frameSize: *frameSize, ws: *backend == "ws", formMode: *uploadForm,
 	}
 
 	if *parents && *dir != "" {

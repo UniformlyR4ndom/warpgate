@@ -174,8 +174,10 @@ special files are skipped. Example: `upload -r -p -dir results/2026 ./report` gi
 is replaced without warning**, except that with several paths or `-r` identical files are skipped
 (`-force`: upload anyway). The server's SHA-256 of each stored file is compared with the local
 one. `-chunk-size` splits each file into sequential requests (HTTP only; default: one request);
-`-backend http|ws`; `-frame-size` (0 = 1 MiB, or the server ceiling if lower). Transform flags: `-transform`, `-key`, `-iv`,
-`-filename`. JSON, one file: `{"path","name","bytes","sha256","verified","transform","settings","seconds"}` (`name`:
+`-backend http|ws`; `-frame-size` (0 = 1 MiB, or the server ceiling if lower). `-upload-form`
+disguises the upload as an ordinary form submission (many text fields, no file part; HTTP only),
+splitting a larger file across several submissions automatically regardless of `-chunk-size`.
+Transform flags: `-transform`, `-key`, `-iv`, `-filename`. JSON, one file: `{"path","name","bytes","sha256","verified","transform","settings","seconds"}` (`name`:
 stored path; `settings` as for `download`); several: as for `download`, entries `{"path","name","bytes","sha256","verified"}`.
 
 **Transfer summary** (several paths or `-r`): text output reports each file as it happens, then a

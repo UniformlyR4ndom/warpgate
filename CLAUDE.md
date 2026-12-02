@@ -219,6 +219,21 @@ Multipart with two parts:
   part that may be param-encrypted.
 - `file`: the (transformed) data; its raw part filename names the target.
 
+**Form-field mode** (HTTP only; `wgcli upload -upload-form`, UI "Disguise as form submission"):
+an alternative request shape that reads as an ordinary form submission rather than a file upload —
+no `file` part (so no `filename=`, the upload tell), and the `transform` part's JSON moves to a
+value field `m` (plus a `filename` key, same param-crypt rules). The chunk's transform output is
+base64url-encoded and split across value fields `f1..fN` of random length; `handleUploadFields`
+(`upload.go`) reassembles them by numeric index (`reassembleFields`, `formfields.go`:
+strictly contiguous `f1..fN`, no other fields, ≤ `formfields.MaxFields`) and feeds the same session
+machinery. The route is the same `/api/files/upload`; the mode is detected by the absent `file`
+part and present `m`. `internal/formfields` holds the field names and sizes shared by server and
+wgcli; the browser keeps its own copy in `web/app/lib/util.js`. One request carries at most
+`formfields.PostBytesMax()` of transform output, so a larger file is split across several form
+submissions automatically (the client raises a field's minimum length as its slot budget runs low,
+guaranteeing ≤ `MaxFields` fields). Pairs with `id`/`xor`/`aes-ctr`; `pdf`/`html-b64` work but
+double-encode. It's evasion, not confidentiality (see `doc/security.md`).
+
 **Chunked upload** (HTTP only; `wgcli upload -chunk-size`). `ul-done` is a `*bool` defaulting to
 `true` when absent, so a request without it (or without a `transform` part) is a one-shot upload;
 an explicit `"ul-done":false` starts chunking.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"warpgate/internal/formfields"
 	"warpgate/internal/transform"
 )
 
@@ -229,7 +231,14 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Read optional transform spec (plus chunking fields) from the
+	// Form-field mode carries its metadata in an "m" value field and no file
+	// part; a legacy upload has the file part. See "Uploads" in CLAUDE.md.
+	if r.MultipartForm.File["file"] == nil && r.MultipartForm.Value[formfields.MetaField] != nil {
+		s.handleUploadFields(w, r)
+		return
+	}
+
+	// Read the optional transform spec (plus chunking fields) from the
 	// "transform" file part.
 	transformName := "id"
 	var transformArgs json.RawMessage
@@ -266,12 +275,6 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	transformer, err := transform.New(transformName, transformArgs)
-	if err != nil {
-		http.Error(w, "invalid transform: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		http.Error(w, "missing file field", http.StatusBadRequest)
@@ -279,22 +282,99 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	if msg := bufferedUploadTooLarge(transformName, transformer, header.Size); msg != "" {
+	s.processUpload(w, uploadParams{
+		wasEncrypted:    wasEncrypted,
+		transformName:   transformName,
+		transformArgs:   transformArgs,
+		dir:             dir,
+		clientName:      rawPartFilename(header),
+		continuationKey: continuationKey,
+		done:            done,
+		encodedSize:     header.Size,
+		src:             file,
+	})
+}
+
+// handleUploadFields serves a form-field-mode upload: metadata from the "m"
+// value field, data reassembled from the f1..fN value fields.
+func (s *Server) handleUploadFields(w http.ResponseWriter, r *http.Request) {
+	m := r.MultipartForm.Value[formfields.MetaField][0]
+	var spec struct {
+		Transform       string          `json:"transform"`
+		Args            json.RawMessage `json:"args"`
+		Dir             string          `json:"dir"`
+		Filename        string          `json:"filename"`
+		ContinuationKey string          `json:"continuation-key"`
+		Done            *bool           `json:"ul-done"`
+	}
+	wasEncrypted, err := s.decodeParams(strings.NewReader(m), &spec)
+	if err != nil {
+		s.writeParamError(w, err)
+		return
+	}
+
+	data, err := reassembleFields(r.MultipartForm.Value)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	done := true
+	if spec.Done != nil {
+		done = *spec.Done
+	}
+	s.processUpload(w, uploadParams{
+		wasEncrypted:    wasEncrypted,
+		transformName:   spec.Transform,
+		transformArgs:   spec.Args,
+		dir:             spec.Dir,
+		clientName:      spec.Filename,
+		continuationKey: spec.ContinuationKey,
+		done:            done,
+		encodedSize:     int64(len(data)),
+		src:             bytes.NewReader(data),
+	})
+}
+
+// uploadParams is one upload request after its transport (legacy file part or
+// form fields) has been decoded.
+type uploadParams struct {
+	wasEncrypted    bool
+	transformName   string
+	transformArgs   json.RawMessage
+	dir             string
+	clientName      string
+	continuationKey string
+	done            bool
+	encodedSize     int64
+	src             io.Reader
+}
+
+// processUpload runs the transform-and-session machinery shared by both
+// upload transports and writes the response.
+func (s *Server) processUpload(w http.ResponseWriter, p uploadParams) {
+	transformer, err := transform.New(p.transformName, p.transformArgs)
+	if err != nil {
+		http.Error(w, "invalid transform: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if msg := bufferedUploadTooLarge(p.transformName, transformer, p.encodedSize); msg != "" {
 		http.Error(w, msg, http.StatusRequestEntityTooLarge)
 		return
 	}
 
-	filename, status, err := s.ulTarget(dir, rawPartFilename(header))
+	filename, status, err := s.ulTarget(p.dir, p.clientName)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
 
 	ack, ok := withClaim(s.uploadSessions, filename, newUlSession, func(sess *ulSession, wasNew bool) (ulAck, bool) {
-		if continuationKey == "" {
-			return s.uploadFirstChunk(transformer, file, filename, sess, done)
+		if p.continuationKey == "" {
+			return s.uploadFirstChunk(transformer, p.src, filename, sess, p.done)
 		}
-		switch ulValidateKey(sess, continuationKey) {
+		switch ulValidateKey(sess, p.continuationKey) {
 		case ulKeyCompleted:
 			sess.expiresAt = time.Now().Add(ulSessionIdleExpiry)
 			return ulAck{status: http.StatusOK, sha256: sess.sha256}, false
@@ -302,7 +382,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			sess.expiresAt = time.Now().Add(ulSessionIdleExpiry)
 			return ulAck{status: http.StatusOK, key: sess.currentKey}, false
 		case ulKeyCurrent:
-			return s.uploadContinuation(transformer, file, filename, sess, done)
+			return s.uploadContinuation(transformer, p.src, filename, sess, p.done)
 		default: // ulKeyUnrecognized
 			// wasNew means nothing legitimate exists for this filename yet, so
 			// there's nothing worth keeping; otherwise this stale/unknown key
@@ -318,7 +398,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, ack.errMsg, ack.status)
 		return
 	}
-	s.writeUploadResponse(w, wasEncrypted, ack.status, filename, ack.key, ack.sha256)
+	s.writeUploadResponse(w, p.wasEncrypted, ack.status, filename, ack.key, ack.sha256)
 }
 
 func newUlSession() *ulSession { return &ulSession{} }
@@ -343,7 +423,7 @@ func (s *Server) uploadFailed(filename string, sess *ulSession, err error) (ulAc
 // uploadFirstChunk handles a request with no continuation-key: it starts
 // over, discarding any session recorded for filename. The file is replaced
 // only once the upload completes.
-func (s *Server) uploadFirstChunk(transformer transform.Transformer, file multipart.File, filename string, sess *ulSession, done bool) (ulAck, bool) {
+func (s *Server) uploadFirstChunk(transformer transform.Transformer, src io.Reader, filename string, sess *ulSession, done bool) (ulAck, bool) {
 	s.removeUlTemp(sess.tmpPath)
 	tmpPath, err := s.createUlTemp()
 	if err != nil {
@@ -352,7 +432,7 @@ func (s *Server) uploadFirstChunk(transformer transform.Transformer, file multip
 	}
 	sess.tmpPath = tmpPath
 
-	if err := appendUploadChunk(s.ulRoot, tmpPath, transformer, file); err != nil {
+	if err := appendUploadChunk(s.ulRoot, tmpPath, transformer, src); err != nil {
 		return s.uploadFailed(filename, sess, err)
 	}
 
@@ -377,8 +457,8 @@ func (s *Server) uploadFirstChunk(transformer transform.Transformer, file multip
 
 // uploadContinuation handles a request whose continuation-key matched
 // sess.currentKey — the expected next chunk of an already-started upload.
-func (s *Server) uploadContinuation(transformer transform.Transformer, file multipart.File, filename string, sess *ulSession, done bool) (ulAck, bool) {
-	if err := appendUploadChunk(s.ulRoot, sess.tmpPath, transformer, file); err != nil {
+func (s *Server) uploadContinuation(transformer transform.Transformer, src io.Reader, filename string, sess *ulSession, done bool) (ulAck, bool) {
+	if err := appendUploadChunk(s.ulRoot, sess.tmpPath, transformer, src); err != nil {
 		return s.uploadFailed(filename, sess, err)
 	}
 
