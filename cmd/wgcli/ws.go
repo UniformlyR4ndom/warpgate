@@ -67,6 +67,9 @@ func (g *globalFlags) dialWS(path string) (*websocket.Conn, error) {
 		if resp != nil && isBlankPage(resp) {
 			return nil, fmt.Errorf("dialing %s: %w", target, errBlankPage)
 		}
+		if resp != nil {
+			return nil, fmt.Errorf("dialing %s: %w (HTTP %s)", target, err, resp.Status)
+		}
 		return nil, fmt.Errorf("dialing %s: %w", target, err)
 	}
 	g.contacted.Store(true)

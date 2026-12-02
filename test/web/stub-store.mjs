@@ -28,6 +28,7 @@ export const state = {
   clipEditId: null,
   clipError: null,
   clipSubmitting: false,
+  toasts: [],
 };
 
 export const authKeyHash = { value: '' };

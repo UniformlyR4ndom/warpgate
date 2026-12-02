@@ -36,7 +36,7 @@ export function wsOpen(url) {
     ws.binaryType = 'arraybuffer';
     readerFor(ws);
     ws.addEventListener('open', function() { resolve(ws); }, { once: true });
-    ws.addEventListener('error', function() { reject(new Error('WebSocket connection failed')); }, { once: true });
+    ws.addEventListener('error', function() { reject(new Error('WebSocket connection failed, try HTTP backend.')); }, { once: true });
   });
 }
 

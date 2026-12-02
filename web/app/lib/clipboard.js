@@ -6,6 +6,7 @@ import { decrypt, buildTransformArgs, perRequestSecrets, encodeBytesForUpload, s
 import { textToBase64, base64ToText, triggerDownload, saveURL, safeFileName } from './util.js';
 import { makeRequestGuard } from './loadguard.js';
 import { makeClipPoller } from './clippoll.js';
+import { addToast } from './notices.js';
 
 // Serializes overlapping auto-refresh polls (so a delayed one can't overwrite
 // newer notes or rewind the cursor) and drops a poll superseded by a reload.
@@ -292,7 +293,6 @@ export async function createNote(title, text, source) {
 export async function submitClip() {
   if (!canSubmitClip() || state.clipSubmitting) return;
   state.clipSubmitting = true;
-  state.clipError = null;
   var editing = state.clipEditId !== null;
   var removedIds = state.clipRemovedAttachments.slice();
   var captionEdits = Object.assign({}, state.clipCaptionEdits);
@@ -329,7 +329,7 @@ export async function submitClip() {
     resetClipDraft();
     await reloadClipboard();
   } catch(err) {
-    state.clipError = (editing ? 'Failed to update note (' : 'Failed to submit note (') + err.message + ')';
+    addToast(false, (editing ? 'Failed to update note (' : 'Failed to submit note (') + err.message + ')');
   } finally {
     state.clipSubmitting = false;
   }
@@ -368,7 +368,6 @@ export function toggleRemoveAttachment(id) {
 
 export async function deleteClip(id) {
   if (settings.confirmDelete && !window.confirm('Delete this note?')) return;
-  state.clipError = null;
   try {
     var res = await apiFetch(API_BASE + '/api/clip/delete', {
       method: 'DELETE', headers: jsonHeaders(), body: encodeBody({ id: id }),
@@ -376,7 +375,7 @@ export async function deleteClip(id) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     await reloadClipboard();
   } catch(err) {
-    state.clipError = 'Failed to delete note (' + err.message + ')';
+    addToast(false, 'Failed to delete note (' + err.message + ')');
   }
 }
 

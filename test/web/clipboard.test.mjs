@@ -22,7 +22,7 @@ function resetState(over) {
   Object.assign(state, {
     clipItems: [], clipCursor: 0, clipImages: {},
     pendingAttachments: [], clipRemovedAttachments: [], clipCaptionEdits: {},
-    clipText: '', clipTitle: '', clipEditId: null, clipError: null, clipSubmitting: false,
+    clipText: '', clipTitle: '', clipEditId: null, clipError: null, clipSubmitting: false, toasts: [],
   }, over || {});
   settings.transform = { type: 'id', xor: { key: '' }, aesCtr: { key: '', iv: '' },
     pdf: { filename: '', password: { enabled: false } } };
@@ -46,14 +46,15 @@ await test('a retry after an attachment failure updates the note, never duplicat
   assert.equal(mock.count('/api/clip/new', 'POST'), 1);
   assert.equal(state.clipEditId, 7, 'the created note id is retained');
   assert.equal(state.pendingAttachments.length, 1, 'the failed upload is not pruned');
-  assert.ok(state.clipError, 'the failure is surfaced');
+  assert.equal(state.toasts.length, 1, 'the failure is surfaced');
+  assert.equal(state.toasts[0].ok, false);
 
   attachFails = false;
   await submitClip(); // retry
   assert.equal(mock.count('/api/clip/new', 'POST'), 1, 'no duplicate note on retry');
   assert.equal(state.pendingAttachments.length, 0, 'the attachment is pruned once it uploads');
   assert.equal(state.clipEditId, null, 'the composer is cleared on success');
-  assert.equal(state.clipError, null);
+  assert.equal(state.toasts.length, 1, 'the retry raises no new error');
 });
 
 await test('an attachment that already uploaded is not re-sent on retry', async () => {
@@ -102,7 +103,7 @@ await test('a retry whose attachment was already deleted succeeds (404 tolerated
     return ok({});
   });
   await submitClip();
-  assert.equal(state.clipError, null, 'a 404 on an already-deleted attachment is not an error');
+  assert.equal(state.toasts.length, 0, 'a 404 on an already-deleted attachment is not an error');
   assert.equal(state.clipEditId, null, 'the edit completes');
 });
 
@@ -206,7 +207,7 @@ await test('switching notes during an update keeps the submitted draft', async (
   release();
   await p;
   assert.equal(mock.count('/api/clip/attachment/edit'), 0, 'no caption is rewritten');
-  assert.equal(state.clipError, null);
+  assert.equal(state.toasts.length, 0);
 });
 
 if (failures) { console.error('\n' + failures + ' test(s) failed'); process.exit(1); }

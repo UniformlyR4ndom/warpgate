@@ -160,7 +160,6 @@ async function hashStored(blob, unreadable) {
 
 export async function downloadFile(root, entry) {
   var b = state.browse[root];
-  b.error = null;
   var prefix     = API_PREFIX[root];
   var path       = b.segments.concat([entry.name]).join('/');
   var chunking   = settings.chunking;
@@ -174,7 +173,7 @@ export async function downloadFile(root, entry) {
     verify:       !chunking.enabled || chunking.reassemble,
   };
   if (!chunking.enabled && transformBuffers(opts.tx.type) && entry.size > REQUEST_LIMIT_BYTES) {
-    b.error = requestLimitError(entry.name, opts.tx.type, 'turn on chunking');
+    addToast(false, requestLimitError(entry.name, opts.tx.type, 'turn on chunking'));
     return;
   }
   var wsSession  = { ws: null, password: null, htmlB64Key: null, sha256: '' };
@@ -220,7 +219,9 @@ export async function downloadFile(root, entry) {
     if (opts.verify) addToast(true, '"' + entry.name + '" downloaded' + (expected || !ranges.length ? ' (verified)' : ' (unverified)'));
   } catch(err) {
     sink.abort();
-    if (!(err && err.name === 'AbortError')) b.error = 'Download failed: ' + (err.status ? 'HTTP ' + err.status : err);
+    if (!(err && err.name === 'AbortError')) {
+      addToast(false, 'Download of "' + entry.name + '" failed: ' + (err.status ? 'HTTP ' + err.status : err.message || err));
+    }
   } finally {
     closeWSSession(wsSession);
     removeTransfer(transfer);

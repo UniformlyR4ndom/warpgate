@@ -765,7 +765,7 @@ git-ignored): `local/push-to-wgclip/push-to-clip.md`.
 - **Permissions**: `readwrite`; after a reload it's granted only with "Allow on every visit",
   otherwise the section offers Reconnect.
 - Each push raises a toast (`lib/notices.js` `addToast`: green successes vanish after 5 s, red
-  failures stay; shared with upload verification, rendered by `<Toasts>`). The ⇪ marker is
+  failures stay, every one also logged to the console; shared with upload verification, rendered by `<Toasts>`). The ⇪ marker is
   informational: any process of the same user can push.
 - **`push-to-wgclip.ps1`** must work in Windows PowerShell 5.1 and PowerShell 7, also in
   Constrained Language Mode (no .NET calls on non-core types, no `$PSBoundParameters.ContainsKey`),

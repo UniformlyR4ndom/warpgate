@@ -242,3 +242,16 @@ func TestHTTP2Flag(t *testing.T) {
 		t.Error("-http2 with an http URL was accepted")
 	}
 }
+
+func TestDialWSReportsHandshakeStatus(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "denied by policy", http.StatusForbidden)
+	}))
+	defer ts.Close()
+
+	g := &globalFlags{url: ts.URL, authK: strings.Repeat("ab", 32)}
+	_, err := g.dialWS("/api/files/ws/download")
+	if err == nil || !strings.Contains(err.Error(), "HTTP 403 Forbidden") {
+		t.Fatalf("got %v, want the handshake's HTTP status", err)
+	}
+}

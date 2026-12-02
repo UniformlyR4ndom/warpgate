@@ -8,6 +8,7 @@ var seq = 0;
 export function addToast(ok, text, opts) {
   var sticky = opts && opts.sticky !== undefined ? opts.sticky : !ok;
   var id = ++seq;
+  (ok ? console.info : console.error)('warpgate: ' + text);
   state.toasts.push({ id: id, ok: ok, text: text });
   if (!sticky) setTimeout(function() { dismissToast(id); }, AUTO_DISMISS_MS);
   return id;
