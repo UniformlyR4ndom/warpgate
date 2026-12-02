@@ -82,7 +82,7 @@ export function Panel() {
             <input type="number" ...${num(settings.benchmark, 'chunkSizeMB')} min="1" max=${settings.benchmark.sizeMB} title=${TIP.bchunk} />
           <//>
 
-          <${Section} title="Chunking" openKey="chunkingOpen" hidden=${tab !== 'download' && tab !== 'upload'}>
+          <${Section} title="Chunking" openKey="chunkingOpen" hidden=${(tab !== 'download' && tab !== 'upload') || (tab === 'upload' && settings.backend === 'ws')}>
             ${tab === 'download' && html`<div>
               <label class="auto-label" title=${TIP.dlchunk}><input type="checkbox" ...${check(settings.chunking, 'enabled')} /> Enable chunking</label>
               ${settings.chunking.enabled && html`<div>
@@ -94,14 +94,12 @@ export function Panel() {
               </div>`}
             </div>`}
             ${tab === 'upload' && html`<div>
-              ${settings.backend === 'http' ? html`<div>
-                <label class="auto-label" title=${TIP.ulchunk}><input type="checkbox" ...${check(settings.uploadChunking, 'enabled')} /> Enable chunking</label>
-                ${settings.uploadChunking.enabled && html`<div>
-                  <label title=${TIP.ulsize}>Chunk size (MB)</label>
-                  <input type="number" ...${num(settings.uploadChunking, 'chunkSizeMB')} min="1" max="250" title=${TIP.ulsize} />
-                </div>`}
-                <label class="auto-label" title=${TIP.ulform}><input type="checkbox" ...${check(settings, 'uploadForm')} /> Disguise as form submission</label>
-              </div>` : html`<div class="upload-empty">Chunked upload is only available on the HTTP POST backend.</div>`}
+              <label class="auto-label" title=${TIP.ulform}><input type="checkbox" ...${check(settings, 'uploadForm')} /> Form submission</label>
+              <label class="auto-label" title=${TIP.ulchunk}><input type="checkbox" ...${check(settings.uploadChunking, 'enabled')} /> Enable chunking</label>
+              ${settings.uploadChunking.enabled && html`<div>
+                <label title=${TIP.ulsize}>Chunk size (MB)</label>
+                <input type="number" ...${num(settings.uploadChunking, 'chunkSizeMB')} min="1" max="250" title=${TIP.ulsize} />
+              </div>`}
             </div>`}
           <//>
 
