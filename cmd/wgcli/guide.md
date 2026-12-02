@@ -252,7 +252,8 @@ and `-no-verify` work as for `download`.
 <unix-time>` is that resume mode — it skips posting and waits for uploads modified from then. A
 stderr line reports progress; don't take it for the result.
 JSON: `{"id","ts","settings","files":[{"path","out","bytes","sha256","verified"}]}` (`settings` as
-for `download`; `id` omitted when resuming).
+for `download`; `id` omitted when resuming). Refused against a flat upload directory (`status`
+shows `flat`), whose files can't be downloaded: use `clip new` and `wait-file -ul` there.
 
 ### wgcli clip edit [flags] <id> [text]
 Replaces a note's text (argument or `-f <file>`). `-title` replaces the title (`-title ""` clears
@@ -294,7 +295,8 @@ one). `-since <unix-time>` counts every file modified from then on as new, inclu
 arrived before the wait started, and your own uploads: to wait for the operator's file after
 uploading into the same directory yourself, give its path, or a `-since` after your upload. Files appear only when completely uploaded. `-timeout` as in
 `clip wait` (status 2, prints `[]`). A stderr line says what it waits for right away, so don't take
-output on stderr for the result. JSON: `[{"path","size","mtime","sha256"}]`.
+output on stderr for the result. JSON: `[{"path","size","mtime","sha256"}]`. With a flat upload
+directory, `-ul` takes a file name, not a path, and reports no `sha256`.
 
 **Asking the operator for something:**
 - For a reply note, `wgcli clip ask "please paste …"` does it in one step: it posts the note and

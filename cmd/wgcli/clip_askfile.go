@@ -45,6 +45,18 @@ func runClipAskFile(args []string) error {
 		return err
 	}
 
+	server, err := g.fetchSettings()
+	if err != nil {
+		return err
+	}
+	switch {
+	case !server.Uploads:
+		return errors.New("the server has uploads disabled")
+	case server.UlFlat:
+		return errors.New("the server keeps the upload directory flat (-ul-flat), so uploaded files can't be downloaded: " +
+			"use clip new and wait-file -ul to see the file arrive")
+	}
+
 	var noteID, ts int64
 	if *since > 0 {
 		ts = *since
@@ -64,7 +76,7 @@ func runClipAskFile(args []string) error {
 		fmt.Fprintf(os.Stderr, "wgcli: posted note %d; waiting for an upload in %s (timeout %s)...\n", noteID, where, *timeout)
 	}
 
-	found, err := waitForFiles(g, o.prefix, *dir, "", false, ts, *timeout)
+	found, err := waitForFiles(func() ([]listEntry, error) { return fetchList(g, o.prefix, *dir) }, "", false, ts, *timeout)
 	if errors.Is(err, errWaitTimeout) {
 		if g.json {
 			printJSON(askFileOut{ID: noteID, TS: ts, Settings: newXferSettings(g, o), Files: []fileResult{}})

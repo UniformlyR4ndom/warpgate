@@ -421,7 +421,9 @@ JSON, so a TLS-terminating proxy could undo the disguise. Opt-in, client-side, k
   parse failed with no keys to try, i.e. `-no-auth`), `401` only when a wrong key can't be told from
   a malformed body (`errParamsInvalid`, like a bad `X-Auth` — so a MAC failure leaks nothing). This
   keeps a size error (e.g. a clipboard note over `maxParamBodySize`) from latching the browser into
-  its wrong-key state. Encryption itself is not available under `-no-auth`.
+  its wrong-key state. Encryption itself is not available under `-no-auth`. The 1 MiB limit
+  (`maxParamPlainSize`) applies to the JSON; the wire limit `maxParamBodySize` is its encrypted
+  size, so encryption doesn't lower it.
 - **Scope**: every JSON request body, the multipart `transform` part (never `file`), and every WS
   control message (handshake, chunk requests, `done`).
 - **Responses** are encrypted only when the request was: `decodeParams` returns `encrypted`, which

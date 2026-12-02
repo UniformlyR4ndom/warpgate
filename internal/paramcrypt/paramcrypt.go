@@ -64,6 +64,11 @@ func DeriveKeys(k []byte) DirectionKeys {
 	}
 }
 
+// EncodedLen is the length of the blob Encrypt returns for plainLen bytes.
+func EncodedLen(plainLen int) int {
+	return base64.StdEncoding.EncodedLen(nonceSize + plainLen + macSize)
+}
+
 // Encrypt returns the base64-encoded nonce||ciphertext||hmac blob for
 // plaintext, using a fresh random nonce.
 func Encrypt(k Keys, plaintext []byte) (string, error) {

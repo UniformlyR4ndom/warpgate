@@ -103,6 +103,43 @@ func TestDecodeParamsWrongKeyRejected(t *testing.T) {
 	}
 }
 
+// noteJSON is a clip/new body whose JSON is exactly n bytes long.
+func noteJSON(n int) []byte {
+	const prefix, suffix = `{"data":"`, `"}`
+	return []byte(prefix + strings.Repeat("A", n-len(prefix)-len(suffix)) + suffix)
+}
+
+// Encryption must not lower the limit: JSON of the maximum size fits either way.
+func TestDecodeParamsLimitSameEncrypted(t *testing.T) {
+	s := newParamDecodeTestServer(t, Config{Key: "test-key"})
+	var got struct {
+		Data string `json:"data"`
+	}
+	max := noteJSON(maxParamPlainSize)
+	if _, err := s.decodeParams(bytes.NewReader(max), &got); err != nil {
+		t.Fatalf("plain at the limit: %v", err)
+	}
+	blob, err := paramcrypt.Encrypt(s.paramKeys.Request, max)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc, err := s.decodeParams(strings.NewReader(blob), &got); err != nil || !enc {
+		t.Fatalf("encrypted at the limit: encrypted=%v, err=%v", enc, err)
+	}
+}
+
+// Plain JSON over the limit stays a 413 although the wire limit admits it,
+// with and without auth.
+func TestDecodeParamsOversizePlainJSON(t *testing.T) {
+	for _, cfg := range []Config{{Key: "test-key"}, {NoAuth: true}} {
+		s := newParamDecodeTestServer(t, cfg)
+		var got struct{}
+		if _, err := s.decodeParams(bytes.NewReader(noteJSON(maxParamPlainSize+1)), &got); !errors.Is(err, errParamsTooLarge) {
+			t.Fatalf("noAuth=%v: got %v, want errParamsTooLarge", cfg.NoAuth, err)
+		}
+	}
+}
+
 // An oversize body is a size problem, not an auth one: errParamsTooLarge (→ 413).
 func TestDecodeParamsOversizedBodyRejected(t *testing.T) {
 	s := newParamDecodeTestServer(t, Config{Key: "test-key"})

@@ -21,6 +21,8 @@ func askFileServer(t *testing.T, content []byte, fileMTime int64) *httptest.Serv
 	size := int64(len(content))
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/public/settings":
+			writeUploadSettings(w, false)
 		case "/api/clip/new":
 			_ = json.NewEncoder(w).Encode(map[string]int64{"id": 1, "ts": 1000})
 		case "/api/ul/list":
@@ -76,6 +78,8 @@ func TestClipAskFileResumeSkipsPost(t *testing.T) {
 	size := int64(len(content))
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/public/settings":
+			writeUploadSettings(w, false)
 		case "/api/clip/new":
 			posted = true
 			_ = json.NewEncoder(w).Encode(map[string]int64{"id": 1, "ts": 1000})
@@ -114,6 +118,8 @@ func TestClipAskFileResumeSkipsPost(t *testing.T) {
 func TestClipAskFileTimeoutResumeHint(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/public/settings":
+			writeUploadSettings(w, false)
 		case "/api/clip/new":
 			_ = json.NewEncoder(w).Encode(map[string]int64{"id": 7, "ts": 1000})
 		case "/api/ul/list":
@@ -134,6 +140,58 @@ func TestClipAskFileTimeoutResumeHint(t *testing.T) {
 }
 
 func ptrInt64(n int64) *int64 { return &n }
+
+func writeUploadSettings(w http.ResponseWriter, flat bool) {
+	_ = json.NewEncoder(w).Encode(map[string]bool{"uploads": true, "ulFlat": flat})
+}
+
+// A flat upload directory can't be downloaded from, so ask-file refuses
+// before posting a note.
+func TestClipAskFileRefusesFlatUploads(t *testing.T) {
+	var posted bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/public/settings":
+			writeUploadSettings(w, true)
+		case "/api/clip/new":
+			posted = true
+		default:
+			http.Error(w, "unexpected", http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	err := runClipAskFile([]string{"-url", ts.URL, "-o", t.TempDir(), "please upload"})
+	if err == nil || !strings.Contains(err.Error(), "flat") {
+		t.Fatalf("got %v, want a flat-upload-directory error", err)
+	}
+	if posted {
+		t.Error("a note was posted although ask-file can't complete")
+	}
+}
+
+func TestWaitFileFlatUploads(t *testing.T) {
+	size := int64(3)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/public/settings":
+			writeUploadSettings(w, true)
+		case "/api/files/ul-list":
+			_ = json.NewEncoder(w).Encode([]listEntry{{Name: "report.bin", Type: "f", Size: &size, MTime: ptrInt64(2000)}})
+		default:
+			http.Error(w, "unexpected", http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	if err := runWaitFile([]string{"-url", ts.URL, "-ul", "-timeout", "1", "report.bin"}); err != nil {
+		t.Fatalf("wait-file -ul on a flat upload directory: %v", err)
+	}
+	err := runWaitFile([]string{"-url", ts.URL, "-ul", "-timeout", "1", "a/report.bin"})
+	if err == nil || !strings.Contains(err.Error(), "flat") {
+		t.Fatalf("got %v, want a flat-upload-directory error for a path", err)
+	}
+}
 
 func TestNewXferSettings(t *testing.T) {
 	g := &globalFlags{}

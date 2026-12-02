@@ -10,17 +10,18 @@ import (
 	"warpgate/internal/paramcrypt"
 )
 
-// maxParamBodySize bounds how much of a request body or WS control message
-// decodeParams will buffer before giving up. Generous for any control-
-// parameter JSON blob (paths, transform args, clipboard note text), while
-// keeping the full-body buffering below from being an unbounded-memory
-// footgun — none of decodeParams's callers had any size cap before this.
-const maxParamBodySize = 1 << 20 // 1 MiB
+// maxParamPlainSize bounds the JSON of a request body or WS control message
+// (paths, transform args, clipboard note text), sent plain or encrypted.
+const maxParamPlainSize = 1 << 20
+
+// maxParamBodySize bounds the body on the wire: the encrypted form of
+// maxParamPlainSize, so parameter encryption doesn't lower the limit.
+var maxParamBodySize = paramcrypt.EncodedLen(maxParamPlainSize)
 
 // decodeParams failures, kept distinct so writeParamError can map each to the
 // right HTTP status instead of collapsing them all onto 401 (which the browser
 // treats as a wrong key, latching the whole UI into the auth-failed state):
-//   - errParamsTooLarge: body over maxParamBodySize — a size problem, not auth.
+//   - errParamsTooLarge: JSON over maxParamPlainSize — a size problem, not auth.
 //   - errParamsMalformed: body undecodable with no encryption in play (plain
 //     JSON parse failed and there are no param-crypt keys to try), so it is
 //     unambiguously a bad request.
@@ -43,21 +44,30 @@ var (
 // decrypt-fallback path was used, so a handler can encrypt its response the
 // same way — but only ever in reply to a message that arrived encrypted.
 func (s *Server) decodeParams(r io.Reader, v any) (bool, error) {
-	raw, err := io.ReadAll(io.LimitReader(r, maxParamBodySize+1))
+	raw, err := io.ReadAll(io.LimitReader(r, int64(maxParamBodySize)+1))
 	if err != nil {
 		return false, errParamsMalformed
 	}
 	if len(raw) > maxParamBodySize {
 		return false, errParamsTooLarge
 	}
-	if json.Unmarshal(raw, v) == nil {
+	oversizePlain := len(raw) > maxParamPlainSize
+	if !oversizePlain && json.Unmarshal(raw, v) == nil {
 		return false, nil
 	}
 	if s.cfg.NoAuth {
+		if oversizePlain {
+			return false, errParamsTooLarge
+		}
 		return false, errParamsMalformed
 	}
 	plaintext, err := paramcrypt.Decrypt(s.paramKeys.Request, string(raw))
 	if err != nil || json.Unmarshal(plaintext, v) != nil {
+		// Only an encrypted body may exceed maxParamPlainSize; anything
+		// else that size is an oversize plain body.
+		if oversizePlain {
+			return false, errParamsTooLarge
+		}
 		return false, errParamsInvalid
 	}
 	return true, nil

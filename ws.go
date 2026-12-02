@@ -57,7 +57,7 @@ func (s *Server) upgradeWS(w http.ResponseWriter, r *http.Request) (*websocket.C
 	if err != nil {
 		return nil, err
 	}
-	conn.SetReadLimit(maxParamBodySize)
+	conn.SetReadLimit(int64(maxParamBodySize))
 	_ = conn.SetReadDeadline(time.Now().Add(s.cfg.wsAuthTimeout))
 	return conn, nil
 }

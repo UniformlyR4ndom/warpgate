@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -207,16 +208,16 @@ type waitFileOut struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 
-// waitForFiles blocks until a file matching the target appears in dir of the
-// root named by prefix, then returns the matching entries. With a name it
+// waitForFiles blocks until a file matching the target appears in the
+// listing list returns, then returns the matching entries. With a name it
 // waits for that file (newOnly: only a newer version than the present one);
 // without, any new file. since > 0 counts files modified from then on,
 // including ones already present when the wait starts.
-func waitForFiles(g *globalFlags, prefix, dir, name string, newOnly bool, since int64, timeout time.Duration) ([]listEntry, error) {
+func waitForFiles(list func() ([]listEntry, error), name string, newOnly bool, since int64, timeout time.Duration) ([]listEntry, error) {
 	var baseline map[string]fileVersion
 	var found []listEntry
 	err := pollUntil(timeout, func() (bool, error) {
-		entries, err := fetchList(g, prefix, dir)
+		entries, err := list()
 		if err != nil {
 			return false, err
 		}
@@ -269,11 +270,27 @@ func runWaitFile(args []string) error {
 	}
 	prefix := apiPrefix(*ul)
 	target := path.Clean("/" + fs.Arg(0))[1:]
+	flat := false
+	if *ul {
+		settings, err := g.fetchSettings()
+		if err != nil {
+			return err
+		}
+		if !settings.Uploads {
+			return errors.New("the server has uploads disabled")
+		}
+		flat = settings.UlFlat
+	}
+	if flat && strings.Contains(target, "/") {
+		return errors.New("the server keeps the upload directory flat: give a file name, not a path")
+	}
 
 	// The parent's listing tells whether target is a file, a directory or
 	// missing (then it is waited for as a file).
 	dir, name := target, ""
-	if target != "" {
+	if flat {
+		dir, name = "", target
+	} else if target != "" {
 		dir, name = path.Dir(target), path.Base(target)
 		if dir == "." {
 			dir = ""
@@ -308,7 +325,11 @@ func runWaitFile(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "wgcli: waiting for %s in the %s (timeout %s)...\n", desc, root, *timeout)
 
-	found, err := waitForFiles(g, prefix, dir, name, *newOnly, *since, *timeout)
+	list := func() ([]listEntry, error) { return fetchList(g, prefix, dir) }
+	if flat {
+		list = func() ([]listEntry, error) { return fetchUlList(g) }
+	}
+	found, err := waitForFiles(list, name, *newOnly, *since, *timeout)
 	if errors.Is(err, errWaitTimeout) {
 		if g.json {
 			printJSON([]waitFileOut{})
@@ -323,8 +344,10 @@ func runWaitFile(args []string) error {
 	for _, e := range found {
 		p := path.Join(dir, e.Name)
 		o := waitFileOut{Path: p, Size: versionOf(e).size, MTime: versionOf(e).mtime}
-		if h, err := fetchFileEntry(g, prefix, p, true); err == nil {
-			o.SHA256 = h.SHA256
+		if !flat {
+			if h, err := fetchFileEntry(g, prefix, p, true); err == nil {
+				o.SHA256 = h.SHA256
+			}
 		}
 		out = append(out, o)
 	}
