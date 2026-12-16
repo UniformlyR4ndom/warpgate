@@ -234,6 +234,15 @@ submissions automatically (the client raises a field's minimum length as its slo
 guaranteeing ≤ `MaxFields` fields). Pairs with `id`/`xor`/`aes-ctr`; `pdf`/`html-b64` work but
 double-encode. It's evasion, not confidentiality (see `doc/security.md`).
 
+**Raw-body mode** (HTTP only; `wgcli upload -upload-raw` / `WGCLI_UPLOAD_RAW`, UI "Raw body", off by
+default): an alternative request shape that sends the transformed bytes as the whole body with
+`Content-Type: application/octet-stream` — no multipart framing and no file part. The spec moves to
+the `X-Warpgate-Upload` header (`internal/rawupload`), base64url-wrapped and decoded through
+`decodeParams`, with a `filename` key since there is no part name. `handleRawUpload` (`upload.go`)
+requires a `Content-Length` and feeds `r.Body` to the same `processUpload`, so chunking, transforms
+and param encryption behave as for multipart. Mutually exclusive with form-field mode; WS has no
+equivalent. Like form-field mode, it's evasion, not confidentiality (see `doc/security.md`).
+
 **Chunked upload** (HTTP only; `wgcli upload -chunk-size`). `ul-done` is a `*bool` defaulting to
 `true` when absent, so a request without it (or without a `transform` part) is a one-shot upload;
 an explicit `"ul-done":false` starts chunking.
@@ -439,8 +448,9 @@ JSON, so a TLS-terminating proxy could undo the disguise. Opt-in, client-side, k
   its wrong-key state. Encryption itself is not available under `-no-auth`. The 1 MiB limit
   (`maxParamPlainSize`) applies to the JSON; the wire limit `maxParamBodySize` is its encrypted
   size, so encryption doesn't lower it.
-- **Scope**: every JSON request body, the multipart `transform` part (never `file`), and every WS
-  control message (handshake, chunk requests, `done`).
+- **Scope**: every JSON request body, the multipart `transform` part and the raw-body metadata
+  header (never the uploaded bytes), and every WS control message (handshake, chunk requests,
+  `done`).
 - **Responses** are encrypted only when the request was: `decodeParams` returns `encrypted`, which
   `Server.encodeParamsResponse` mirrors (encrypted → `text/plain`). Covers the JSON responses of
   list, upload, `clip/new`, `clip/attachment` and `sim/upload`. `204`s and raw-byte downloads are
@@ -714,7 +724,7 @@ setting has a short `title` tooltip on its label and input that doesn't restate 
 | Section   | Contents |
 |-----------|----------|
 | Benchmark | Benchmark tab: Size (1–1024 MB), Chunk size (≤ Size) |
-| Chunking  | Download: chunking, chunk size, reassembly. Upload: chunking and size (HTTP backend only). Chunk sizes ≤ 250 MB (`REQUEST_LIMIT_MB`) |
+| Chunking  | Download: chunking, chunk size, reassembly. Upload: chunking and size (HTTP backend only), plus the mutually exclusive "Form submission" and "Raw body" request shapes (HTTP only). Chunk sizes ≤ 250 MB (`REQUEST_LIMIT_MB`) |
 | General   | Auto-refresh (1 s; clipboard: long poll); Confirm note delete; Parameter obfuscation (with a key); Backend (HTTP/WS); WS frame size (WS only, clamped to the server); Content-Type override (download, HTTP only); Extension override (`settings.extOverride`, replace/append the saved file's extension for browsers that block types; `applyExtOverride`) |
 | Outbox    | Status, connect/reconnect/disconnect, "Push function" dialog; hidden without `showDirectoryPicker` |
 | Transform | Type and parameters (auto-generated keys/IVs) |

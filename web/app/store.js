@@ -30,6 +30,7 @@ export const settings = deepSignal({
   chunking: { enabled: false, chunkSize: 100, reassemble: false },
   uploadChunking: { enabled: false, chunkSizeMB: 100 },
   uploadForm: false,
+  uploadRaw: false,
   benchmark: { sizeMB: 10, chunkSizeMB: 4 },
   panel: {
     open: true, benchmarkOpen: true,

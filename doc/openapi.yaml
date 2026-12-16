@@ -637,9 +637,34 @@ paths:
         `file` part. Because one request holds a bounded number of fields, a larger file is split
         across several form submissions automatically, via the same `continuation-key` protocol.
         See CLAUDE.md's "Uploads" section for the field-count and size bounds.
+
+        **Raw-body mode** is another alternative request shape (HTTP only, off by default in
+        clients): the body is the encoded bytes alone with `Content-Type: application/octet-stream`,
+        and the same spec (including a `"filename"` key) is base64url-wrapped in the
+        `X-Warpgate-Upload` header, with the same plain-JSON-or-encrypted-blob decoding. There is no
+        multipart framing and no file part. A known `Content-Length` is required (`411` otherwise)
+        so the buffering-transform size check still applies. Chunking, transforms and response
+        encryption work as for the multipart shape; the mode is mutually exclusive with form-field
+        mode and has no WebSocket equivalent.
+      parameters:
+        - name: X-Warpgate-Upload
+          in: header
+          required: false
+          description: |
+            Raw-body mode only: base64url of the transform/chunking spec (plain JSON or an
+            encrypted base64 blob), with a `"filename"` key naming the stored file.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              description: |
+                Raw-body mode: this request's (chunk of) encoded file data, exactly as produced by
+                the transform. The target filename comes from `X-Warpgate-Upload`.
           multipart/form-data:
             schema:
               type: object
@@ -676,8 +701,8 @@ paths:
         "201":
           description: |
             First chunk (or the whole file, for a one-shot upload) stored successfully.
-            Encrypted the same way as the request's `transform` part (opaque base64,
-            `text/plain`) whenever that part itself arrived encrypted — see CLAUDE.md's
+            Encrypted the same way as the request's `transform` part or metadata header (opaque base64,
+            `text/plain`) whenever that metadata itself arrived encrypted — see CLAUDE.md's
             "Parameter Encryption" → "Response encryption". Not modeled separately here.
           content:
             application/json:
@@ -694,17 +719,20 @@ paths:
                 $ref: '#/components/schemas/UploadResponse'
         "400":
           description: |
-            Invalid request — malformed multipart form (or a body that stalls for 5 minutes), invalid transform args, unusable
+            Invalid request — malformed multipart form or metadata header (or a body that stalls for 5 minutes), invalid transform args, unusable
             filename (same rules as `/api/ul/mkdir` names), an invalid `dir` (path traversal, a `.warpgate-tmp` segment), or an
             unrecognized `continuation-key`.
         "401":
           description: |
-            Missing or invalid `X-Auth` header, or — with auth enabled — a `transform` part that
-            can't be decoded and so may be encrypted under the wrong key (indistinguishable from a
-            bad `X-Auth`). A malformed part under `-no-auth` is `400`; an oversize one is `413`.
+            Missing or invalid `X-Auth` header, or — with auth enabled — a `transform` part or
+            metadata header that can't be decoded and so may be encrypted under the wrong key
+            (indistinguishable from a bad `X-Auth`). A malformed one under `-no-auth` is `400`; an
+            oversize one is `413`.
             See CLAUDE.md's "Parameter Encryption" section.
+        "411":
+          description: A raw-body upload provided no `Content-Length`.
         "413":
-          description: The `transform` part exceeds the parameter-body size limit, or the `file` part is larger than 256 MiB of plaintext encodes to with a buffering transform (`pdf`, `html-b64`).
+          description: The `transform` part or metadata header exceeds the parameter-body size limit, or the `file` part is larger than 256 MiB of plaintext encodes to with a buffering transform (`pdf`, `html-b64`).
         "403":
           description: |
             `dir` passes through a symlink pointing outside the upload root, or leads to the

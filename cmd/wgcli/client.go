@@ -90,6 +90,7 @@ var transferEnv = map[string]string{
 // the commands that register them.
 var commandEnv = map[string]string{
 	"no-long-poll": "WGCLI_NO_LONG_POLL",
+	"upload-raw":   "WGCLI_UPLOAD_RAW",
 }
 
 func addGlobalFlags(fs *flag.FlagSet) *globalFlags {

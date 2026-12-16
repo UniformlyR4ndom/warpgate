@@ -118,6 +118,46 @@ for (const type of ['id', 'xor', 'aes-ctr', 'html-b64']) {
   });
 }
 
+// Raw-body mode: the body is the encoded bytes alone and the spec travels in
+// a base64url header, so there is no file part to name the target.
+function rawServer(seen) {
+  let received = [];
+  mock.reset(async function(url, opts) {
+    if (!url.endsWith('/api/files/upload')) return ok([]);
+    assert.equal(opts.headers['Content-Type'], 'application/octet-stream');
+    const meta = JSON.parse(Buffer.from(opts.headers['X-Warpgate-Upload'], 'base64url').toString());
+    assert.equal(meta.filename, 'f.bin');
+    if (seen) seen.bodies.push(opts.body.size);
+    const raw = await opts.body.arrayBuffer();
+    const t = Object.assign(tx(meta.transform), { xor: { key: (meta.args || {}).key }, aesCtr: meta.args || {} });
+    received.push(await decrypt(t, raw, null, (meta.args || {}).key));
+    if (meta['ul-done'] === false) return ok({ 'continuation-key': 'k' + received.length });
+    const all = Buffer.concat(received.map((r) => Buffer.from(r)));
+    received = [];
+    return ok({ sha256: hex(all), name: meta.filename });
+  });
+}
+
+const rawContent = new Uint8Array(300000).map((_, i) => (i * 11 + (i >> 7)) & 0xff);
+for (const type of ['id', 'xor', 'aes-ctr', 'html-b64']) {
+  for (const chunked of [false, true]) {
+    await test(type + (chunked ? ' raw chunked' : ' raw single request') + ': verified', async () => {
+      const seen = { bodies: [] };
+      rawServer(seen);
+      settings.backend = 'http';
+      settings.uploadForm = false;
+      settings.uploadRaw = true;
+      settings.uploadChunking.enabled = chunked;
+      try {
+        assert.deepEqual(await upload(type, trackedFile(rawContent, 'f.bin')), ['"f.bin" uploaded (verified)']);
+        assert.equal(seen.bodies.length, 1);
+      } finally {
+        settings.uploadRaw = false;
+      }
+    });
+  }
+}
+
 // WS: collects frames, decodes them as one piece at done, like the server.
 function wsServer(frames) {
   mock.wsOpen = async function() {

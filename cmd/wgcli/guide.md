@@ -177,8 +177,12 @@ one. `-chunk-size` splits each file into sequential requests (HTTP only; default
 `-backend http|ws`; `-frame-size` (0 = 1 MiB, or the server ceiling if lower). `-upload-form`
 disguises the upload as an ordinary form submission (many text fields, no file part; HTTP only),
 splitting a larger file across several submissions automatically regardless of `-chunk-size`.
+`-upload-raw` (env `WGCLI_UPLOAD_RAW`) instead sends the encoded bytes as an
+`application/octet-stream` body, with the transform and chunking metadata in an
+`X-Warpgate-Upload` header; it is HTTP only, works with `-chunk-size`, and cannot be combined
+with `-upload-form`. Parameter obfuscation encrypts that header's contents too.
 Transform flags: `-transform`, `-key`, `-iv`, `-filename`. JSON, one file: `{"path","name","bytes","sha256","verified","transform","settings","seconds"}` (`name`:
-stored path; `settings` as for `download`); several: as for `download`, entries `{"path","name","bytes","sha256","verified"}`.
+stored path; `settings` as for `download`, plus `form: true` or `raw: true` when that request shape was used); several: as for `download`, entries `{"path","name","bytes","sha256","verified"}`.
 
 **Transfer summary** (several paths or `-r`): text output reports each file as it happens, then a
 line with the totals. Transfers continue past failures; the exit status is 1 if any file failed.

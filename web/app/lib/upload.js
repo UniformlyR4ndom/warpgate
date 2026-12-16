@@ -81,7 +81,8 @@ export async function uploadFiles(files) {
   var tx = snapshotTransform();
   var backend = settings.backend;
   var formMode = backend !== 'ws' && settings.uploadForm;
-  var whole = backend === 'ws' || (!settings.uploadChunking.enabled && !formMode);
+  var rawMode = backend !== 'ws' && settings.uploadRaw;
+  var whole = backend === 'ws' || (!settings.uploadChunking.enabled && !formMode && !rawMode);
   var promises = Array.from(files).map(async function(file) {
     if (whole && transformBuffers(tx.type) && file.size > REQUEST_LIMIT_BYTES) {
       addToast(false, requestLimitError(file.name, tx.type, 'turn on upload chunking (HTTP backend)'));
@@ -130,6 +131,28 @@ function uploadForm(spec, encrypted, data, name) {
   fd.append('transform', new Blob([spec], { type: encrypted ? 'text/plain' : 'application/json' }), 'transform.json');
   fd.append('file', data, name);
   return fd;
+}
+
+// One upload POST: a multipart form by default, or the encoded bytes alone
+// with the spec in a header. Raw mode has no file part, so the caller puts
+// the target filename into the spec before encoding it.
+async function postUpload(specObj, data, name, raw) {
+  var encrypted = paramEncryptEnabled();
+  var spec = encodeBody(specObj);
+  var headers = authHeaders();
+  var body;
+  if (raw) {
+    headers['Content-Type'] = 'application/octet-stream';
+    headers['X-Warpgate-Upload'] = bytesToBase64url(new TextEncoder().encode(spec));
+    body = data;
+  } else {
+    body = uploadForm(spec, encrypted, data, name);
+  }
+  var res = await apiFetch(API_BASE + '/api/files/upload', {
+    method: 'POST', headers: headers, body: body,
+  });
+  assertOk(res);
+  return decodeResponseJSON(res, encrypted);
 }
 
 // fieldForm packages one chunk as a form submission: the metadata string in
@@ -236,14 +259,10 @@ async function uploadFileHTTP(tx, file, dir, onProgress, hasher) {
   if (settings.uploadForm) { return uploadFileHTTPForm(tx, file, dir, onProgress, hasher); }
   if (settings.uploadChunking.enabled) { return uploadFileHTTPChunked(tx, file, dir, onProgress, hasher); }
 
-  var encrypted = paramEncryptEnabled();
   var result = await encodeRange(tx, file, 0, file.size, hasher);
-  var spec   = encodeBody(withDir({ transform: tx.type, args: result.args, 'ul-done': true }, dir));
-  var res = await apiFetch(API_BASE + '/api/files/upload', {
-    method: 'POST', headers: authHeaders(), body: uploadForm(spec, encrypted, result.data, file.name),
-  });
-  assertOk(res);
-  var data = await decodeResponseJSON(res, encrypted);
+  var spec = withDir({ transform: tx.type, args: result.args, 'ul-done': true }, dir);
+  if (settings.uploadRaw) spec.filename = file.name;
+  var data = await postUpload(spec, result.data, file.name, settings.uploadRaw);
   return data && data.sha256;
 }
 
@@ -252,7 +271,6 @@ async function uploadFileHTTP(tx, file, dir, onProgress, hasher) {
 // empty file is one empty chunk.
 async function uploadFileHTTPChunked(tx, file, dir, onProgress, hasher) {
   var chunkSize = chunkBytesFromMB(settings.uploadChunking.chunkSizeMB, 100);
-  var encrypted = paramEncryptEnabled();
 
   var continuationKey = '';
   var serverHash = '';
@@ -263,17 +281,14 @@ async function uploadFileHTTPChunked(tx, file, dir, onProgress, hasher) {
     done      = end >= file.size;
 
     var result = await encodeRange(tx, file, offset, end, hasher);
-    var spec = encodeBody(withDir({
+    var spec = withDir({
       transform: tx.type,
       args: result.args,
       'continuation-key': continuationKey,
       'ul-done': done,
-    }, dir));
-    var res = await apiFetch(API_BASE + '/api/files/upload', {
-      method: 'POST', headers: authHeaders(), body: uploadForm(spec, encrypted, result.data, file.name),
-    });
-    assertOk(res);
-    var data = await decodeResponseJSON(res, encrypted);
+    }, dir);
+    if (settings.uploadRaw) spec.filename = file.name;
+    var data = await postUpload(spec, result.data, file.name, settings.uploadRaw);
     continuationKey = data['continuation-key'] || '';
     if (done) serverHash = data.sha256 || '';
 
