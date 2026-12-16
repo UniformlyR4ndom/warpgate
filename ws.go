@@ -11,7 +11,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 const (

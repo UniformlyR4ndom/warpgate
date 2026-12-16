@@ -13,7 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 // errNoteNotFound is returned by attachment writes whose target note is gone.

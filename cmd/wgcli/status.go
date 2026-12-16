@@ -11,8 +11,8 @@ import (
 	"os"
 	"strings"
 
-	"warpgate/internal/authhash"
-	"warpgate/internal/bytesize"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/bytesize"
 )
 
 type statusOut struct {

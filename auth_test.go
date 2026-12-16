@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 // testK replaces scrypt in tests, which would cost ~128 MiB per server.

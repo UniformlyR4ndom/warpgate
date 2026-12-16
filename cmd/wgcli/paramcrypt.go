@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 // encodeBody marshals v to JSON and, if parameter encryption is enabled,

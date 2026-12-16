@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"warpgate/internal/connecttoken"
+	"github.com/UniformlyR4ndom/warpgate/internal/connecttoken"
 )
 
 // connectToken builds the token clients use to reach this server, and says

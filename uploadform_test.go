@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 // slowUpload posts a one-shot upload of content, sending it in pieces with

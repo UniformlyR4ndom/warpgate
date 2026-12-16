@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"warpgate/internal/filename"
+	"github.com/UniformlyR4ndom/warpgate/internal/filename"
 )
 
 var (

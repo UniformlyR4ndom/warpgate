@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
 )
 
 // splitB64 mirrors the client: encode data as raw base64url, then cut the

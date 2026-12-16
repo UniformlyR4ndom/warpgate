@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 func TestHandleSettings(t *testing.T) {

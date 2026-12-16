@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 // listResponseEncrypted asserts rec's body is not directly valid JSON, then

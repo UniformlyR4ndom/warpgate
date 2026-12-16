@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"warpgate/internal/connecttoken"
+	"github.com/UniformlyR4ndom/warpgate/internal/connecttoken"
 )
 
 // writeTestCert writes a self-signed certificate with the given names and

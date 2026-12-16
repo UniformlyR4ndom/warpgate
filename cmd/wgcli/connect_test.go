@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"warpgate/internal/authhash"
-	"warpgate/internal/connecttoken"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/connecttoken"
 )
 
 func parseGlobal(t *testing.T, args ...string) (*globalFlags, error) {

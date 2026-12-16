@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 // clipSourceCLI marks notes created by wgcli.

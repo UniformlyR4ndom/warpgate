@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
 )
 
 // reassembleFields concatenates the values of fields f1..fN (strictly

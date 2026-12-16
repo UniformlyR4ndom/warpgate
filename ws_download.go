@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 type wsDownloadRequest struct {
