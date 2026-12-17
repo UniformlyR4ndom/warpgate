@@ -7,7 +7,7 @@ import (
 	"log"
 	"net/http"
 
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 // maxParamPlainSize bounds the JSON of a request body or WS control message

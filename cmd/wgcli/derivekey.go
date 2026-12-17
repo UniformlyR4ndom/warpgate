@@ -5,7 +5,7 @@ import (
 	"errors"
 	"flag"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 // runDeriveKey prints K for -auth-key, to be passed as -auth-k later

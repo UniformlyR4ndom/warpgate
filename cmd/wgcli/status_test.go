@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 // fakeServer blocks with the blank page until a POST to "/", then serves

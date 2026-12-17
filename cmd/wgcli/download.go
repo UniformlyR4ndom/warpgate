@@ -17,7 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 func fetchDownloadChunkHTTP(g *globalFlags, prefix, remotePath string, start, size int64, transformName string, transformArgs json.RawMessage) ([]byte, error) {

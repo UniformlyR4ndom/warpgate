@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"warpgate/internal/filename"
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/filename"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 // defaultDownloadChunkSize is the download loop's -chunk-size when no flag or

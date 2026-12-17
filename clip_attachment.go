@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 // clipAttachmentMaxSize caps a single stored image.

@@ -16,9 +16,9 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"warpgate/internal/authhash"
-	"warpgate/internal/paramcrypt"
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 func wsURL(ts *httptest.Server, path string) string {

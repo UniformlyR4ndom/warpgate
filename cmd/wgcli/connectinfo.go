@@ -8,7 +8,7 @@ import (
 	"os"
 	"strconv"
 
-	"warpgate/internal/connecttoken"
+	"github.com/UniformlyR4ndom/warpgate/internal/connecttoken"
 )
 
 // runConnectInfo decodes a connect token without contacting the server, so it

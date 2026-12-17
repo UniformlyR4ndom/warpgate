@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"warpgate/internal/bytesize"
+	"github.com/UniformlyR4ndom/warpgate/internal/bytesize"
 )
 
 // wsFrameSizeMin and wsFrameSizeMax bound both the -ws-frame-max flag and

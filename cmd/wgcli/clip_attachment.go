@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"warpgate/internal/bytesize"
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/bytesize"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 // clipAttachmentMaxBytes mirrors the server's per-image limit, for the

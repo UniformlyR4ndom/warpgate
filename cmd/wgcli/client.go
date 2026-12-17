@@ -16,10 +16,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"warpgate/internal/authhash"
-	"warpgate/internal/bytesize"
-	"warpgate/internal/connecttoken"
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/bytesize"
+	"github.com/UniformlyR4ndom/warpgate/internal/connecttoken"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 // globalFlags holds the flags common to every subcommand: where the server

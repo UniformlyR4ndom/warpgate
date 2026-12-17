@@ -18,8 +18,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"warpgate/internal/authhash"
-	"warpgate/internal/paramcrypt"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/paramcrypt"
 )
 
 type Server struct {

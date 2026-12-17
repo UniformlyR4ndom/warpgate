@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"warpgate/internal/formfields"
-	"warpgate/internal/rawupload"
-	"warpgate/internal/transform"
+	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/rawupload"
+	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
 type uploadResponse struct {

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 func TestKDFSaltStable(t *testing.T) {

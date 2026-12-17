@@ -15,7 +15,7 @@ import (
 	"errors"
 	"fmt"
 
-	"warpgate/internal/authhash"
+	"github.com/UniformlyR4ndom/warpgate/internal/authhash"
 )
 
 const (

@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"testing"
 
-	"warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
 )
 
 // formFieldUpload builds a form-field-mode upload body: the m metadata field

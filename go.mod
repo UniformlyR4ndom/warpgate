@@ -1,4 +1,4 @@
-module warpgate
+module github.com/UniformlyR4ndom/warpgate
 
 go 1.25.0
 
