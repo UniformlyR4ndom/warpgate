@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/rawupload"
 	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
@@ -29,6 +31,36 @@ type uploadResponse struct {
 	ContinuationKey string `json:"continuation-key,omitempty"`
 	// SHA256 is the stored file's hash, set once the upload completed.
 	SHA256 string `json:"sha256,omitempty"`
+}
+
+// uploadSpec is the metadata of all three upload request shapes: the
+// multipart "transform" part, the form-field "m" field and the raw body's
+// header. Filename is only set by the latter two, which have no file part.
+type uploadSpec struct {
+	Transform       string          `json:"transform"`
+	Args            json.RawMessage `json:"args"`
+	Dir             string          `json:"dir"`
+	Filename        string          `json:"filename"`
+	ContinuationKey string          `json:"continuation-key"`
+	Done            *bool           `json:"ul-done"`
+}
+
+const maxUploadMetaHeader = 64 << 10
+
+// decodeUploadMeta unwraps the base64url spec of a raw-body upload before
+// applying the same plain-JSON-or-paramcrypt decoding as every other request.
+func (s *Server) decodeUploadMeta(value string, spec *uploadSpec) (bool, error) {
+	if value == "" {
+		return false, errParamsMalformed
+	}
+	if len(value) > maxUploadMetaHeader {
+		return false, errParamsTooLarge
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil {
+		return false, errParamsMalformed
+	}
+	return s.decodeParams(bytes.NewReader(raw), spec)
 }
 
 // ulTmpDirName is the subdirectory of -ul-root holding uploads until they
@@ -227,6 +259,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil && mediaType == "application/octet-stream" {
+		s.handleRawUpload(w, r)
+		return
+	}
+
 	if !parseUploadForm(w, r, 0) {
 		return
 	}
@@ -254,13 +291,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	wasEncrypted := false
 	if tf, _, err := r.FormFile("transform"); err == nil {
 		defer tf.Close()
-		var spec struct {
-			Transform       string          `json:"transform"`
-			Args            json.RawMessage `json:"args"`
-			Dir             string          `json:"dir"`
-			ContinuationKey string          `json:"continuation-key"`
-			Done            *bool           `json:"ul-done"`
-		}
+		var spec uploadSpec
 		wasEncrypted, err = s.decodeParams(tf, &spec)
 		if err != nil {
 			s.writeParamError(w, err)
@@ -295,18 +326,48 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleRawUpload serves an upload whose body is the encoded file bytes alone,
+// with the spec in a header, rather than a multipart form. The session and
+// transform machinery is the same; only the transport differs.
+func (s *Server) handleRawUpload(w http.ResponseWriter, r *http.Request) {
+	var spec uploadSpec
+	wasEncrypted, err := s.decodeUploadMeta(r.Header.Get(rawupload.MetaHeader), &spec)
+	if err != nil {
+		s.writeParamError(w, err)
+		return
+	}
+	if r.ContentLength < 0 {
+		http.Error(w, "content length required", http.StatusLengthRequired)
+		return
+	}
+
+	transformName := spec.Transform
+	if transformName == "" {
+		transformName = "id"
+	}
+	done := true
+	if spec.Done != nil {
+		done = *spec.Done
+	}
+	r.Body = idleDeadlineBody{ReadCloser: r.Body, rc: http.NewResponseController(w)}
+	s.processUpload(w, uploadParams{
+		wasEncrypted:    wasEncrypted,
+		transformName:   transformName,
+		transformArgs:   spec.Args,
+		dir:             spec.Dir,
+		clientName:      spec.Filename,
+		continuationKey: spec.ContinuationKey,
+		done:            done,
+		encodedSize:     r.ContentLength,
+		src:             r.Body,
+	})
+}
+
 // handleUploadFields serves a form-field-mode upload: metadata from the "m"
 // value field, data reassembled from the f1..fN value fields.
 func (s *Server) handleUploadFields(w http.ResponseWriter, r *http.Request) {
 	m := r.MultipartForm.Value[formfields.MetaField][0]
-	var spec struct {
-		Transform       string          `json:"transform"`
-		Args            json.RawMessage `json:"args"`
-		Dir             string          `json:"dir"`
-		Filename        string          `json:"filename"`
-		ContinuationKey string          `json:"continuation-key"`
-		Done            *bool           `json:"ul-done"`
-	}
+	var spec uploadSpec
 	wasEncrypted, err := s.decodeParams(strings.NewReader(m), &spec)
 	if err != nil {
 		s.writeParamError(w, err)
@@ -336,8 +397,8 @@ func (s *Server) handleUploadFields(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// uploadParams is one upload request after its transport (legacy file part or
-// form fields) has been decoded.
+// uploadParams is one upload request after its transport (multipart, form
+// fields or a raw body) has been decoded.
 type uploadParams struct {
 	wasEncrypted    bool
 	transformName   string
@@ -350,7 +411,7 @@ type uploadParams struct {
 	src             io.Reader
 }
 
-// processUpload runs the transform-and-session machinery shared by both
+// processUpload runs the transform-and-session machinery shared by all three
 // upload transports and writes the response.
 func (s *Server) processUpload(w http.ResponseWriter, p uploadParams) {
 	transformer, err := transform.New(p.transformName, p.transformArgs)

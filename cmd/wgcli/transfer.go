@@ -37,6 +37,7 @@ type xferOpts struct {
 	frameSize     int64
 	ws            bool
 	formMode      bool
+	rawBody       bool
 	verify        bool
 }
 
@@ -72,11 +73,12 @@ type xferSettings struct {
 	ChunkSize  int64  `json:"chunkSize"`
 	FrameSize  int64  `json:"frameSize,omitempty"`
 	Form       bool   `json:"form,omitempty"`
+	Raw        bool   `json:"raw,omitempty"`
 }
 
 func newXferSettings(g *globalFlags, o xferOpts) xferSettings {
 	_, paramCrypt := g.paramKeys()
-	s := xferSettings{Transform: o.transformName, Backend: "http", ParamCrypt: paramCrypt, ChunkSize: o.chunkSize, Form: o.formMode}
+	s := xferSettings{Transform: o.transformName, Backend: "http", ParamCrypt: paramCrypt, ChunkSize: o.chunkSize, Form: o.formMode, Raw: o.rawBody}
 	if o.ws {
 		s.Backend, s.FrameSize = "ws", o.frameSize
 	}

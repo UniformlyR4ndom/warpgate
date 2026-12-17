@@ -14,6 +14,7 @@ const TIP = {
   reasmBlob: "Save one verified file, collected in the browser's blob storage and saved at the end, instead of each chunk as a separate file. Very large files can exceed the browser's limit.",
   ulchunk: "Split a file upload into multiple sequential requests instead of one, useful for very large files or flaky connections. HTTP POST backend only.",
   ulform: "Send uploads as ordinary form submissions (many text fields, no file part) instead of a file upload, so content-inspecting proxies see a form POST. Larger files are split across several submissions automatically. HTTP POST backend only.",
+  ulraw: "Send the upload body as application/octet-stream instead of multipart/form-data, with the transform metadata in a header. Chunking works the same way. HTTP POST backend only; cannot be combined with Form submission.",
   ulsize: "Size of each uploaded chunk, in megabytes (at most 250).",
   auto: "Reload the current tab's list every second.",
   confirm: "Ask for confirmation before deleting a clipboard note or an uploaded file.",
@@ -94,7 +95,8 @@ export function Panel() {
               </div>`}
             </div>`}
             ${tab === 'upload' && html`<div>
-              <label class="auto-label" title=${TIP.ulform}><input type="checkbox" ...${check(settings, 'uploadForm')} /> Form submission</label>
+              <label class="auto-label" title=${TIP.ulform}><input type="checkbox" ...${check(settings, 'uploadForm')} onChange=${function(e) { settings.uploadForm = e.target.checked; if (settings.uploadForm) settings.uploadRaw = false; }} /> Form submission</label>
+              <label class="auto-label" title=${TIP.ulraw}><input type="checkbox" ...${check(settings, 'uploadRaw')} onChange=${function(e) { settings.uploadRaw = e.target.checked; if (settings.uploadRaw) settings.uploadForm = false; }} /> Raw body</label>
               <label class="auto-label" title=${TIP.ulchunk}><input type="checkbox" ...${check(settings.uploadChunking, 'enabled')} /> Enable chunking</label>
               ${settings.uploadChunking.enabled && html`<div>
                 <label title=${TIP.ulsize}>Chunk size (MB)</label>

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/UniformlyR4ndom/warpgate/internal/formfields"
+	"github.com/UniformlyR4ndom/warpgate/internal/rawupload"
 	"github.com/UniformlyR4ndom/warpgate/internal/transform"
 )
 
@@ -26,52 +27,69 @@ import (
 // one-shot upload (continuationKey "" and done true) or one chunk of a
 // chunked upload — and returns the server's response fields. name is resent
 // on every chunk of a chunked upload: the server keys its session store by
-// the multipart "file" part's filename on every request, not just the
-// first, so an inconsistent name would land a continuation chunk in the
-// wrong (or a brand-new) session instead of continuing the real one. dir
-// ("" = upload root) is resent for the same reason.
-func postUploadChunk(g *globalFlags, chunkData io.Reader, dir, name, transformName string, transformArgs json.RawMessage, continuationKey string, done bool) (uploadResult, error) {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-
-	specPart, err := mw.CreateFormFile("transform", "transform.json")
-	if err != nil {
-		return uploadResult{}, err
-	}
-	specBody, err := g.encodeBody(struct {
+// the filename on every request, not just the first, so an inconsistent name
+// would land a continuation chunk in the wrong (or a brand-new) session
+// instead of continuing the real one. dir ("" = upload root) is resent for
+// the same reason. In raw mode the spec goes in a header and the body is the
+// encoded bytes alone; otherwise it is a multipart "transform" + "file" pair.
+func postUploadChunk(g *globalFlags, chunkData io.Reader, dir, name, transformName string, transformArgs json.RawMessage, continuationKey string, done, raw bool) (uploadResult, error) {
+	spec := struct {
 		Transform       string          `json:"transform"`
 		Args            json.RawMessage `json:"args,omitempty"`
 		Dir             string          `json:"dir,omitempty"`
+		Filename        string          `json:"filename,omitempty"`
 		ContinuationKey string          `json:"continuation-key,omitempty"`
 		// Done must stay a plain (non-omitempty) bool: omitting it on a
 		// false value would make the server default ul-done to true,
 		// prematurely finishing every non-final chunk.
 		Done bool `json:"ul-done"`
-	}{transformName, transformArgs, dir, continuationKey, done})
+	}{transformName, transformArgs, dir, "", continuationKey, done}
+	if raw {
+		spec.Filename = name
+	}
+	specBody, err := g.encodeBody(spec)
 	if err != nil {
 		return uploadResult{}, err
 	}
-	if _, err := specPart.Write(specBody); err != nil {
-		return uploadResult{}, err
-	}
 
-	filePart, err := mw.CreateFormFile("file", name)
-	if err != nil {
-		return uploadResult{}, err
-	}
-	if _, err := io.Copy(filePart, chunkData); err != nil {
-		return uploadResult{}, fmt.Errorf("writing encoded upload body: %w", err)
-	}
-
-	if err := mw.Close(); err != nil {
-		return uploadResult{}, err
+	var body bytes.Buffer
+	contentType := "application/octet-stream"
+	if raw {
+		// Buffering the chunk gives http.NewRequest a GetBody, so an
+		// IP-firewall refusal can be retried after registration.
+		if _, err := io.Copy(&body, chunkData); err != nil {
+			return uploadResult{}, fmt.Errorf("writing encoded upload body: %w", err)
+		}
+	} else {
+		mw := multipart.NewWriter(&body)
+		specPart, err := mw.CreateFormFile("transform", "transform.json")
+		if err != nil {
+			return uploadResult{}, err
+		}
+		if _, err := specPart.Write(specBody); err != nil {
+			return uploadResult{}, err
+		}
+		filePart, err := mw.CreateFormFile("file", name)
+		if err != nil {
+			return uploadResult{}, err
+		}
+		if _, err := io.Copy(filePart, chunkData); err != nil {
+			return uploadResult{}, fmt.Errorf("writing encoded upload body: %w", err)
+		}
+		if err := mw.Close(); err != nil {
+			return uploadResult{}, err
+		}
+		contentType = mw.FormDataContentType()
 	}
 
 	req, err := g.newRequest(http.MethodPost, "/api/files/upload", &body)
 	if err != nil {
 		return uploadResult{}, err
 	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Content-Type", contentType)
+	if raw {
+		req.Header.Set(rawupload.MetaHeader, base64.RawURLEncoding.EncodeToString(specBody))
+	}
 
 	resp, err := g.httpClient().Do(req)
 	if err != nil {
@@ -163,7 +181,7 @@ func uploadHTTP(g *globalFlags, o xferOpts, localPath, dir, name string) (upload
 	if err != nil {
 		return uploadResult{}, "", fmt.Errorf("encoding upload: %w", err)
 	}
-	res, err := postUploadChunk(g, encoded, dir, name, o.transformName, o.transformArgs, "", true)
+	res, err := postUploadChunk(g, encoded, dir, name, o.transformName, o.transformArgs, "", true, o.rawBody)
 	return res, hex.EncodeToString(h.Sum(nil)), err
 }
 
@@ -228,7 +246,7 @@ func uploadHTTPChunked(g *globalFlags, o xferOpts, localPath, dir, name string) 
 			return uploadResult{}, "", fmt.Errorf("encoding chunk at offset %d: %w", transferred, err)
 		}
 
-		res, err = postUploadChunk(g, encoded, dir, name, o.transformName, o.transformArgs, res.ContinuationKey, done)
+		res, err = postUploadChunk(g, encoded, dir, name, o.transformName, o.transformArgs, res.ContinuationKey, done, o.rawBody)
 		if err != nil {
 			return uploadResult{}, "", fmt.Errorf("uploading chunk at offset %d: %w", transferred, err)
 		}
@@ -448,6 +466,7 @@ func runUpload(args []string) error {
 	frameSize := sizeFlag(fs, "frame-size", 0, "WS frame size in bytes (ws backend only; 0 = 1 MiB or the server ceiling if lower)")
 	chunkSize := sizeFlag(fs, "chunk-size", 0, "chunk size in bytes for chunked upload via the continuation-key protocol (0 = one-shot; http backend only)")
 	uploadForm := fs.Bool("upload-form", false, "disguise the upload as a form submission: many text fields, no file part (http backend only; large files are split across several submissions automatically)")
+	uploadRaw := fs.Bool("upload-raw", false, "send the encoded bytes as an application/octet-stream body, with metadata in a header instead of a multipart form (http backend only; env WGCLI_UPLOAD_RAW)")
 	if err := parseFlags(fs, g, args); err != nil {
 		return err
 	}
@@ -474,6 +493,12 @@ func runUpload(args []string) error {
 	if *uploadForm && *backend != "http" {
 		return fmt.Errorf("--upload-form requires --backend=http")
 	}
+	if *uploadRaw && *backend != "http" {
+		return fmt.Errorf("--upload-raw requires --backend=http")
+	}
+	if *uploadRaw && *uploadForm {
+		return fmt.Errorf("--upload-raw and --upload-form are mutually exclusive")
+	}
 
 	// Uploads are never sent password-protected (matching the frontend's
 	// pdf-lib limitation: it can't produce encrypted PDFs either), so no
@@ -491,7 +516,7 @@ func runUpload(args []string) error {
 	}
 	o := xferOpts{
 		transformName: *transformName, transformArgs: transformArgs, transformer: transformer,
-		chunkSize: *chunkSize, frameSize: *frameSize, ws: *backend == "ws", formMode: *uploadForm,
+		chunkSize: *chunkSize, frameSize: *frameSize, ws: *backend == "ws", formMode: *uploadForm, rawBody: *uploadRaw,
 	}
 
 	if *parents && *dir != "" {
